@@ -31,20 +31,38 @@
     - { path: "{{ blackbox_exporter_bin_dir }}", owner: "root", group: "root", mode: "0755" }
     - { path: "{{ blackbox_config_dir }}", owner: "root", group: "{{ blackbox_exporter_user }}", mode: "0750" }
 
-# Node Exporter
-- name: Download Node Exporter archive
+# Download and extract monitoring components.
+- name: Download monitoring component archives
   ansible.builtin.get_url:
-    url: "https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/node_exporter-{{ node_exporter_version }}.{{ architecture }}.tar.gz"
-    dest: /tmp/node_exporter.tar.gz
+    url: "{{ item.url }}"
+    dest: "/tmp/{{ item.name }}.tar.gz"
     mode: "0644"
+  loop:
+    - name: node_exporter
+      url: "https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/node_exporter-{{ node_exporter_version }}.{{ architecture }}.tar.gz"
+    - name: alertmanager
+      url: "https://github.com/prometheus/alertmanager/releases/download/v{{ alertmanager_version }}/alertmanager-{{ alertmanager_version }}.{{ architecture }}.tar.gz"
+    - name: blackbox_exporter
+      url: "https://github.com/prometheus/blackbox_exporter/releases/download/v{{ blackbox_exporter_version }}/blackbox_exporter-{{ blackbox_exporter_version }}.{{ architecture }}.tar.gz"
 
-- name: Extract Node Exporter
+- name: Extract monitoring component archives
   ansible.builtin.unarchive:
-    src: /tmp/node_exporter.tar.gz
+    src: "/tmp/{{ item.name }}.tar.gz"
     dest: /tmp
     remote_src: true
-    creates: "/tmp/node_exporter-{{ node_exporter_version }}.{{ architecture }}/node_exporter"
+    creates: "/tmp/{{ item.name }}-{{ item.version }}.{{ architecture }}/{{ item.binary }}"
+  loop:
+    - name: node_exporter
+      version: "{{ node_exporter_version }}"
+      binary: node_exporter
+    - name: alertmanager
+      version: "{{ alertmanager_version }}"
+      binary: alertmanager
+    - name: blackbox_exporter
+      version: "{{ blackbox_exporter_version }}"
+      binary: blackbox_exporter
 
+# Node Exporter
 - name: Install Node Exporter binary
   ansible.builtin.copy:
     src: "/tmp/node_exporter-{{ node_exporter_version }}.{{ architecture }}/node_exporter"
@@ -107,19 +125,6 @@
     - Restart Prometheus
 
 # Alertmanager
-- name: Download Alertmanager archive
-  ansible.builtin.get_url:
-    url: "https://github.com/prometheus/alertmanager/releases/download/v{{ alertmanager_version }}/alertmanager-{{ alertmanager_version }}.{{ architecture }}.tar.gz"
-    dest: /tmp/alertmanager.tar.gz
-    mode: "0644"
-
-- name: Extract Alertmanager
-  ansible.builtin.unarchive:
-    src: /tmp/alertmanager.tar.gz
-    dest: /tmp
-    remote_src: true
-    creates: "/tmp/alertmanager-{{ alertmanager_version }}.{{ architecture }}/alertmanager"
-
 - name: Install Alertmanager binaries
   ansible.builtin.copy:
     src: "/tmp/alertmanager-{{ alertmanager_version }}.{{ architecture }}/{{ item }}"
@@ -159,20 +164,7 @@
     - Reload systemd
     - Restart Alertmanager
 
-# Blackbox Exporter probes the peer Moodle HTTP endpoint.
-- name: Download Blackbox Exporter archive
-  ansible.builtin.get_url:
-    url: "https://github.com/prometheus/blackbox_exporter/releases/download/v{{ blackbox_exporter_version }}/blackbox_exporter-{{ blackbox_exporter_version }}.{{ architecture }}.tar.gz"
-    dest: /tmp/blackbox_exporter.tar.gz
-    mode: "0644"
-
-- name: Extract Blackbox Exporter
-  ansible.builtin.unarchive:
-    src: /tmp/blackbox_exporter.tar.gz
-    dest: /tmp
-    remote_src: true
-    creates: "/tmp/blackbox_exporter-{{ blackbox_exporter_version }}.{{ architecture }}/blackbox_exporter"
-
+# Blackbox Exporter
 - name: Install Blackbox Exporter binary
   ansible.builtin.copy:
     src: "/tmp/blackbox_exporter-{{ blackbox_exporter_version }}.{{ architecture }}/blackbox_exporter"
@@ -286,7 +278,6 @@
     name: "{{ item }}"
     enabled: true
     state: started
-    daemon_reload: true
   loop:
     - node_exporter
     - prometheus

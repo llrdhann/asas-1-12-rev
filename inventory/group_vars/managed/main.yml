@@ -5,12 +5,10 @@ ansible_become: true
 
 # Monitoring versions (review/pin before production rollout).
 node_exporter_version: "1.12.1"
-prometheus_version: "3.16.0"
 alertmanager_version: "0.35.0"
 blackbox_exporter_version: "0.29.1"
 architecture: "{{ 'linux-arm64' if ansible_architecture == 'aarch64' else 'linux-amd64' }}"
 
-docker_apt_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"
 
 # Standalone Moodle stack copied from the source architecture (host Bind9 + Docker services).
 moodle_version_expected: "5.2.3+"

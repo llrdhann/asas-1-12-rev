@@ -10,17 +10,18 @@ Server A merupakan satu-satunya target deployment dalam repository ini. Server B
 
 ## 1. Topologi dan Batas Pengelolaan
 
-| Host | IP saat konfigurasi terakhir | Peran |
+| Host | IP konfigurasi | Peran |
 |---|---|---|
-| Server A | `10.28.95.38` | Target deployment Ansible |
+| Server A | `10.28.95.180` | Target deployment Ansible |
 | Server B | `10.28.95.39` | Peer monitoring saja |
 | Server sumber lama | `172.20.3.211` | Sumber backup dan rollback |
 
-IP di atas merupakan konfigurasi saat dokumentasi ini diperbarui. Jika alamat berubah, sesuaikan inventory dan konfigurasi jaringan terkait.
+IP di atas merupakan konfigurasi lingkungan pengujian terbaru yang didokumentasikan. Jika alamat berubah, sesuaikan Netplan, inventory, DNS, dan konfigurasi layanan terkait.
 
-### Pembagian layanan
+### 1.1. Pembagian layanan
 
 **Server A:**
+
 - Ubuntu Server.
 - BIND9 sebagai DNS server native.
 - Docker Engine dan Docker Compose.
@@ -33,14 +34,16 @@ IP di atas merupakan konfigurasi saat dokumentasi ini diperbarui. Jika alamat be
 - Node Exporter.
 - Blackbox Exporter.
 - MariaDB Exporter.
+- cAdvisor.
 
 **Server B:**
+
 - Menyediakan endpoint monitoring yang dapat diakses Server A.
 - Tidak menjadi target deployment Ansible.
 - Memiliki Moodle dan database independen dari Server A jika layanan tersebut dijalankan di sana.
 - Pengelolaan service, exporter, firewall, dan database Server B dilakukan secara terpisah oleh pengelolanya.
 
-### Domain
+### 1.2. Domain
 
 | Layanan | Domain |
 |---|---|
@@ -48,10 +51,13 @@ IP di atas merupakan konfigurasi saat dokumentasi ini diperbarui. Jika alamat be
 | Website statis WWW | `www.lingga-ramadhan.net` |
 | Moodle Server A | `e-learning.lingga-ramadhan.net` |
 | Moodle Server B | `e-learning.lingskuy-ramadhan.net` |
+| Prometheus | `prometheus.lingga-ramadhan.net` |
+| Grafana | `grafana.lingga-ramadhan.net` |
+| Alertmanager | `alertmanager.lingga-ramadhan.net` |
 
 Pastikan domain Moodle Server B benar-benar sesuai dengan konfigurasi peer yang digunakan. Jika domain berubah, perbarui `peer_moodle_url` pada group variables.
 
-### Batas pengelolaan
+### 1.3. Batas pengelolaan
 
 - Semua playbook deployment menggunakan target `serverA`.
 - `serverB` hanya digunakan sebagai sumber target monitoring.
@@ -91,10 +97,62 @@ ansible-galaxy collection install -r requirements.yml
 
 ### 2.2. Server A
 
+Server A menggunakan Ubuntu Server 26.04 AMD64 pada lingkungan pengujian.
+
+Sebelum deployment, siapkan komponen berikut.
+
+**Komponen yang dipasang secara manual:**
+
+| Komponen | Keterangan |
+|---|---|
+| Ansible | Automation engine |
+| Python 3 dan dependency dasar | Kebutuhan Ansible |
+| Docker Engine | Container runtime |
+| Docker CLI | Mengelola container |
+| Docker Compose plugin | Menjalankan Compose |
+| BIND9 package | DNS server |
+| Prometheus binary | Binary Prometheus yang sudah disiapkan |
+| Grafana OSS | Package Grafana |
+
+Docker Engine dipasang melalui repository resmi Docker dengan package:
+
+- `docker-ce`
+- `docker-ce-cli`
+- `containerd.io`
+- `docker-buildx-plugin`
+- `docker-compose-plugin`
+
+BIND9 dipasang sebagai package. Konfigurasi, zona DNS, dan service-nya dikelola Ansible.
+
+Prometheus binary ditempatkan pada:
+
+```text
+/opt/monitoring/prometheus/bin/
+```
+
+Grafana dipasang sebagai package native. Konfigurasi, provisioning datasource, dashboard, dan service dikelola Ansible.
+
+**Komponen yang tidak dipasang secara manual:**
+
+| Komponen | Pengelolaan |
+|---|---|
+| Node Exporter | Ansible |
+| Alertmanager | Ansible |
+| Blackbox Exporter | Ansible |
+| MariaDB Exporter | Docker Compose melalui Ansible |
+| cAdvisor | Ansible |
+| Moodle | Docker Compose melalui Ansible |
+| MariaDB Moodle | Docker Compose melalui Ansible |
+| PHP-FPM Moodle | Custom Docker image melalui Ansible |
+| Nginx Moodle | Docker Compose melalui Ansible |
+
+Jangan memasang exporter yang dikelola Ansible secara manual sebelum deployment. Hal tersebut dapat menyebabkan konfigurasi service atau port bertabrakan.
+
+### 2.3. Jaringan dan akses
+
 Server A membutuhkan:
 
-- Ubuntu Server yang kompatibel dengan role repository.
-- IP statis atau DHCP reservation yang sudah dikonfigurasi.
+- IP statis atau DHCP reservation.
 - Koneksi SSH dari control node.
 - User Ansible dengan hak sudo.
 - Koneksi internet untuk instalasi package dan Docker image.
@@ -114,15 +172,17 @@ Port yang perlu diperhatikan:
 | 9100 | Node Exporter |
 | 9104 | MariaDB Exporter |
 | 9115 | Blackbox Exporter |
+| 9323 | Docker metrics |
+| 8080 | cAdvisor |
 
-Sesuaikan akses firewall dengan kebutuhan jaringan. Endpoint monitoring tidak perlu dibuka ke internet publik.
+Sesuaikan akses firewall dengan kebutuhan jaringan. Endpoint monitoring tidak perlu dibuka ke internet publik. Batasi akses berdasarkan sumber yang memang membutuhkan endpoint tersebut.
 
-### 2.3. Tes koneksi SSH
+### 2.4. Tes koneksi SSH
 
 Contoh:
 
 ```bash
-ssh ling@10.28.95.38
+ssh ling@10.28.95.180
 ```
 
 Ganti username dan IP sesuai konfigurasi Server A.
@@ -159,15 +219,15 @@ Penjelasan:
 
 Jangan memasukkan Server B ke grup `managed`.
 
-Jangan mengisi `ansible_host` Server B jika Server B tidak akan diakses melalui Ansible. Variabel `server_ip` pada `host_vars/serverB.yml` sudah cukup untuk kebutuhan monitoring.
+Jangan mengisi `ansible_host` Server B jika Server B tidak akan diakses melalui Ansible. Variabel `server_ip` pada `inventory/host_vars/serverB.yml` sudah cukup untuk kebutuhan monitoring.
 
 ### 3.2. Server A — `inventory/host_vars/serverA.yml`
 
-Contoh konfigurasi saat ini:
+Contoh konfigurasi:
 
 ```yaml
 ---
-server_ip: "10.28.95.38"
+server_ip: "10.28.95.180"
 server_network_cidr: "10.28.95.0/24"
 
 ansible_host: "{{ server_ip }}"
@@ -196,7 +256,7 @@ Domain Moodle dibentuk dari `moodle_subdomain` dan `base_domain`.
 
 ### 3.3. Server B — `inventory/host_vars/serverB.yml`
 
-Contoh konfigurasi saat ini:
+Contoh konfigurasi:
 
 ```yaml
 ---
@@ -256,15 +316,15 @@ peer_mariadb_exporter_target: "{{ peer_ip }}:{{ mysql_exporter_port }}"
 Nilai di atas menunjukkan konfigurasi feature flag peer yang saat ini dinonaktifkan. Sesuaikan dengan kondisi layanan Server B.
 
 **Perhatian:**
+
 - Pastikan hostname pada `peer_moodle_url` benar-benar sesuai dengan domain Moodle Server B.
 - Gunakan `https://` apabila peer menggunakan HTTPS.
 - Jangan menggunakan domain Server A sebagai domain peer jika keduanya berbeda.
 - Mengaktifkan monitoring Moodle, Docker, atau MariaDB tidak otomatis menginstal exporter pada Server B.
 - Pastikan endpoint yang diaktifkan memang tersedia dan dapat diakses dari Server A.
+- Jika Server B sedang tidak aktif atau layanan peer belum tersedia, biarkan feature flag terkait dalam keadaan `false`.
 
-Jika Server B sedang tidak aktif atau layanan peer belum tersedia, biarkan feature flag terkait dalam keadaan `false`.
-
-Jika Server A pindah subnet, sesuaikan juga variabel jaringan BIND9 dan konfigurasi reverse DNS.
+Konfigurasi saat ini menggunakan satu variabel `peer_host`. Penambahan banyak peer membutuhkan penyesuaian struktur variabel, template Prometheus, dan alert rules, bukan hanya menambahkan host ke inventory.
 
 ### 3.5. Ansible Vault
 
@@ -294,9 +354,9 @@ vault_grafana_admin_password: "PASSWORD_RANDOM"
 vault_moodle_db_root_password: "PASSWORD_RANDOM"
 vault_moodle_db_password: "PASSWORD_RANDOM"
 vault_mysql_exporter_password: "PASSWORD_RANDOM"
-vault_smtp_username: ".."
-vault_smtp_password: "..."
-vault_alert_email_to: ".."
+vault_smtp_username: "EMAIL_SMTP"
+vault_smtp_password: "PASSWORD_SMTP"
+vault_alert_email_to: "EMAIL_PENERIMA_ALERT"
 ```
 
 Enkripsi:
@@ -318,6 +378,8 @@ Semua playbook yang membutuhkan Vault dijalankan menggunakan:
 ```bash
 --ask-vault-pass
 ```
+
+Untuk SMTP Gmail, gunakan App Password jika akun dan kebijakan keamanan mendukungnya, bukan password login akun biasa.
 
 Jangan menempelkan password, app password SMTP, atau secret lain ke terminal output yang akan dibagikan maupun ke repository publik.
 
@@ -464,7 +526,8 @@ Semua perintah dijalankan dari root repository di control node.
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --limit serverA --tags infrastructure --ask-vault-pass --ask-become-pass
+  --limit serverA --tags infrastructure \
+  --ask-vault-pass --ask-become-pass
 ```
 
 Tahap ini menjalankan role infrastruktur yang memiliki tag `infrastructure`, yaitu:
@@ -495,9 +558,10 @@ Jalankan:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/restore-moodle.yml \
-  --limit serverA --ask-vault-pass \
+  --limit serverA \
+  --ask-vault-pass --ask-become-pass \
   -e confirm_moodle_restore=true \
-  -e restore_confirmation_text=RESTORE_MOODLE_TO_10.28.95.38
+  -e restore_confirmation_text=RESTORE_MOODLE_TO_10.28.95.180
 ```
 
 Sesuaikan alamat IP pada teks konfirmasi dengan `server_ip` aktual.
@@ -530,7 +594,8 @@ Hanya setelah restore berhasil:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --limit serverA --tags moodle --ask-vault-pass --ask-become-pass
+  --limit serverA --tags moodle \
+  --ask-vault-pass --ask-become-pass
 ```
 
 Role Moodle akan menjalankan konfigurasi aplikasi, membangun image PHP `moodle-php:8.3`, membuat konfigurasi Moodle, dan menjalankan layanan terkait.
@@ -547,44 +612,50 @@ Nginx melayani website statis dan Moodle melalui konfigurasi virtual host yang t
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/validate.yml \
-  --limit serverA --ask-vault-pass
+  --limit serverA --ask-vault-pass --ask-become-pass
 ```
 
 Validasi mencakup pemeriksaan konfigurasi BIND9, DNS lokal, konfigurasi Compose, status container, dan endpoint HTTPS Moodle lokal dengan Host dan TLS SNI yang sesuai.
 
 Validasi otomatis bukan pengganti pengujian manual.
 
-### Menjalankan role tertentu
+### 6.1. Menjalankan role tertentu
 
 Monitoring saja:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --tags monitoring --limit serverA --ask-vault-pass
+  --tags monitoring --limit serverA \
+  --ask-vault-pass --ask-become-pass
 ```
 
 DNS saja:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --tags dns --limit serverA --ask-vault-pass
+  --tags dns --limit serverA \
+  --ask-vault-pass --ask-become-pass
 ```
 
 Seluruh infrastruktur tanpa Moodle:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --tags infrastructure --limit serverA --ask-vault-pass
+  --tags infrastructure --limit serverA \
+  --ask-vault-pass --ask-become-pass
 ```
 
 Moodle saja:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --tags moodle --limit serverA --ask-vault-pass
+  --tags moodle --limit serverA \
+  --ask-vault-pass --ask-become-pass
 ```
 
-### Pengujian manual sebelum cutover
+Perhatikan bahwa `--tags` menjalankan task dan handler yang memiliki tag terkait. Jangan menganggap semua task dalam role otomatis dijalankan ketika hanya satu tag dipilih.
+
+### 6.2. Pengujian manual sebelum cutover
 
 Sebelum mematikan Server sumber lama:
 
@@ -640,20 +711,58 @@ Periksa konfigurasi aktif:
 sudo netplan get
 ```
 
-Contoh output interface:
+Jangan mengasumsikan nama interface selalu sama karena nama NIC dapat berbeda antar VM atau perangkat.
+
+### 7.2. Konfigurasi jaringan Server A saat ini
+
+Konfigurasi terbaru yang digunakan pada lingkungan pengujian:
+
+| Interface | IP | Fungsi |
+|---|---|---|
+| `enp0s3` | `10.28.95.180/24` | Bridge/jaringan utama |
+| `enp0s8` | `100.100.100.100/24` | Host-only |
+
+Gateway utama:
 
 ```text
-lo       UNKNOWN  127.0.0.1/8
-enp0s3   UP       10.10.10.254/24
-enp0s8   UP       10.0.2.15/24
-enp0s9   UP       10.28.95.38/24
+10.28.95.34
 ```
 
-Tentukan interface yang benar-benar digunakan untuk jaringan Server A.
+DNS resolver OS:
 
-Jangan mengasumsikan nama interface selalu `enp0s9`, karena nama NIC dapat berbeda antar VM atau perangkat.
+```text
+8.8.8.8
+```
 
-### 7.2. Backup konfigurasi Netplan
+Contoh Netplan:
+
+```yaml
+network:
+  version: 2
+  ethernets:
+    enp0s3:
+      addresses: [10.28.95.180/24]
+      routes:
+        - to: default
+          via: 10.28.95.34
+      nameservers:
+        addresses: [8.8.8.8]
+
+    enp0s8:
+      addresses: [100.100.100.100/24]
+```
+
+Keterangan:
+
+- `enp0s3` merupakan interface jaringan utama.
+- `enp0s8` merupakan interface host-only.
+- Host-only tidak memiliki default gateway.
+- Jangan mengubah nama interface tanpa memeriksa hasil `ip -br addr`.
+- DNS OS pada contoh menggunakan resolver publik, bukan BIND9 lokal.
+
+Jika ingin menggunakan BIND9 lokal sebagai resolver OS, ubah konfigurasi DNS secara terencana dan pastikan BIND9 sudah dapat menjawab query yang diperlukan. Jangan menganggap perubahan record zona otomatis mengubah resolver OS.
+
+### 7.3. Backup konfigurasi Netplan
 
 Sebelum mengubah konfigurasi:
 
@@ -670,65 +779,46 @@ ls -l /etc/netplan/
 Edit file yang memang digunakan:
 
 ```bash
-sudo nano /etc/netplan/NAMA_FILE.yaml
+sudo nano /etc/netplan/00-installer-config.yaml
 ```
 
 Jangan membuat konfigurasi duplikat tanpa memeriksa konfigurasi yang sudah ada.
 
-### 7.3. Contoh konfigurasi Netplan
+### 7.4. Mengganti IP
 
-Contoh berikut berdasarkan konfigurasi jaringan Server A pada lingkungan pengujian.
+Misalnya Server A berpindah dari IP lama ke IP baru.
 
-Edit file Netplan yang digunakan:
+Urutan perubahan:
 
-```bash
-sudo nano /etc/netplan/00-installer-config.yaml
-```
+1. Pastikan IP baru tersedia dan tidak digunakan perangkat lain.
+2. Pastikan gateway dan subnet benar.
+3. Backup konfigurasi Netplan.
+4. Ubah IP pada interface utama.
+5. Terapkan konfigurasi dengan `netplan try`.
+6. Pastikan koneksi jaringan dan SSH berhasil.
+7. Perbarui `server_ip` di `inventory/host_vars/serverA.yml`.
+8. Periksa `server_network_cidr`.
+9. Periksa konfigurasi DNS dan reverse DNS.
+10. Deploy ulang infrastruktur.
+11. Validasi semua layanan.
 
-Contoh isi konfigurasi:
+Contoh:
 
 ```yaml
-network:
-  version: 2
-  ethernets:
-    enp0s3:
-      addresses:
-        - 10.10.10.254/24
+---
+server_ip: "IP_BARU"
+server_network_cidr: "SUBNET_BARU"
 
-    enp0s8:
-      dhcp4: true
-      dhcp4-overrides:
-        use-dns: false
+ansible_host: "{{ server_ip }}"
+server_role: primary
 
-    enp0s9:
-      addresses:
-        - 10.28.95.38/24
-      nameservers:
-        addresses:
-          - 10.28.95.38
-        search:
-          - "~."
+base_domain: "lingga-ramadhan.net"
+moodle_subdomain: "e-learning"
 ```
 
-Keterangan:
+Jangan mengganti IP pada seluruh file secara manual jika variabel yang tersedia sudah mengambil nilai dari `server_ip`.
 
-| Interface | Fungsi |
-|---|---|
-| `enp0s3` | Interface jaringan internal dengan IP statis `10.10.10.254/24`. |
-| `enp0s8` | Mendapatkan konfigurasi IP melalui DHCP, tetapi tidak menggunakan DNS dari DHCP. |
-| `enp0s9` | Interface jaringan utama Server A dengan IP statis `10.28.95.38/24`. |
-
-**Hal yang perlu diperhatikan:**
-
-- Sesuaikan nama interface berdasarkan hasil `ip -br addr`.
-- Ganti `10.28.95.38/24` sesuai IP dan subnet Server A yang digunakan.
-- Sesuaikan DNS pertama dengan IP Server A apabila BIND9 berjalan pada Server A.
-- DNS publik `8.8.8.8` dan `1.1.1.1` merupakan contoh resolver tambahan.
-- Konfigurasi ini tidak menetapkan default gateway secara eksplisit. Pastikan default route berasal dari konfigurasi jaringan yang memang digunakan, misalnya DHCP pada interface lain.
-
-Jangan menyalin konfigurasi secara langsung jika susunan NIC, DHCP, gateway, atau subnet pada lingkungan berbeda.
-
-### 7.4. Validasi dan terapkan Netplan
+### 7.5. Validasi dan terapkan Netplan
 
 Periksa sintaks konfigurasi:
 
@@ -753,11 +843,13 @@ ip -br addr
 ip route
 ```
 
-Uji DNS dan konektivitas:
+Uji gateway:
 
 ```bash
 ping -c 3 IP_GATEWAY
 ```
+
+Uji resolusi DNS:
 
 ```bash
 getent hosts google.com
@@ -765,89 +857,333 @@ getent hosts google.com
 
 Jika SSH terputus, gunakan console VM atau akses lokal untuk memperbaiki konfigurasi.
 
-### 7.5. Sinkronisasi variabel Ansible
+### 7.6. Periksa konfigurasi layanan yang menggunakan IP
 
-Setelah Netplan benar dan Server A bisa dijangkau melalui IP baru, ubah:
+Setelah `server_ip` berubah, periksa komponen berikut:
 
-`inventory/host_vars/serverA.yml`
+| Komponen | Hal yang perlu diperiksa |
+|---|---|
+| Inventory | `server_ip`, `ansible_host` |
+| BIND9 | Forward record, reverse zone, subnet |
+| SSL | SAN sertifikat yang memuat IP jika digunakan |
+| Prometheus | Listen address dan target lokal |
+| Alertmanager | Listen address dan advertised address |
+| Blackbox Exporter | Listen address |
+| Node Exporter | Listen address |
+| Grafana | HTTP address, URL, dan datasource |
+| Nginx | Reverse proxy dan virtual host |
+| Docker metrics | Binding endpoint |
+| cAdvisor | Published address |
+| Firewall | Aturan yang mengizinkan IP/subnet lama |
 
-Contoh:
+Jangan mengubah konfigurasi peer Server B jika alamat peer tidak berubah.
+
+### 7.7. Mengubah subnet
+
+Jika subnet berubah, perbarui:
 
 ```yaml
----
-server_ip: "10.28.95.38"
-server_network_cidr: "10.28.95.0/24"
-
-ansible_host: "{{ server_ip }}"
-server_role: primary
-
-base_domain: "lingga-ramadhan.net"
-moodle_subdomain: "e-learning"
+server_network_cidr: "SUBNET_BARU"
 ```
 
-Pastikan IP berada dalam rentang host subnet yang benar.
-
-### 7.6. Sesuaikan Bind9
-
-Pada:
-
-`inventory/group_vars/managed/main.yml`
-
-Pastikan konfigurasi jaringan DNS menggunakan variabel subnet Server A, bukan subnet lama yang sudah tidak digunakan.
-
-Contoh:
+Periksa pula:
 
 ```yaml
 bind_network_cidr: "{{ server_network_cidr }}"
 ```
 
-Periksa pula konfigurasi reverse DNS, termasuk:
+Pastikan subnet baru sesuai dengan jaringan yang benar-benar digunakan.
 
-```yaml
-bind_reverse_zone: "..."
-bind_reverse_file: "..."
-```
+Perubahan subnet dapat memengaruhi:
 
-Nama zona reverse DNS harus sesuai dengan subnet dan delegasi reverse DNS yang benar-benar dimiliki.
+- Default gateway.
+- Routing.
+- Firewall.
+- BIND9 allow-query dan recursion.
+- Reverse DNS.
+- Akses client ke layanan.
+- Target monitoring peer.
 
-**Reverse DNS tidak otomatis berubah hanya karena prefix subnet berubah.**
+Reverse DNS tidak otomatis berubah hanya karena prefix subnet berubah.
 
-Jika hanya memperoleh delegasi reverse DNS untuk subnet `/28`, konfigurasi harus disesuaikan dengan delegasi classless reverse DNS menggunakan mekanisme RFC 2317. Jangan menggunakan nama zona contoh tanpa memastikan delegasi dari pengelola zona reverse DNS induk.
+Jika hanya memiliki delegasi reverse DNS tertentu, pastikan konfigurasi zona sesuai dengan delegasi tersebut. Untuk subnet yang tidak memiliki delegasi octet penuh, mekanisme classless reverse DNS seperti RFC 2317 mungkin diperlukan.
 
-### 7.7. Deploy ulang infrastruktur
+### 7.8. Deploy ulang infrastruktur
 
-Setelah Netplan, inventory, dan variabel DNS sudah benar:
+Setelah Netplan dan inventory benar:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --limit serverA --tags infrastructure --ask-vault-pass
+  --limit serverA --tags infrastructure \
+  --ask-vault-pass --ask-become-pass
 ```
 
 Kemudian validasi:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/validate.yml \
-  --limit serverA --ask-vault-pass
+  --limit serverA --ask-vault-pass --ask-become-pass
 ```
 
-**Urutan penting:** Netplan terlebih dahulu, variabel Ansible berikutnya, lalu deployment infrastruktur.
-
-### 7.8. Memperbarui sertifikat SSL
-
-Jika domain atau identitas sertifikat berubah, jalankan:
-
-```bash
-ansible-playbook -i inventory/hosts.ini playbooks/ssl-renew.yml \
-  --limit serverA --ask-vault-pass
-```
-
-Sertifikat yang digunakan adalah self-signed. Browser/client tidak otomatis mempercayainya.
-
-Periksa kembali SAN sertifikat dan pastikan layanan HTTPS berjalan setelah pembaruan.
+**Jangan menjalankan reset Moodle hanya untuk mengganti IP atau subnet.**
 
 ---
 
-## 8. Monitoring Server B
+## 8. Mengganti atau Memperbarui Sertifikat SSL
+
+Sertifikat SSL dikelola oleh role `ssl`.
+
+Konfigurasi saat ini menggunakan self-signed certificate.
+
+Variabel terkait berada di:
+
+```text
+inventory/group_vars/managed/main.yml
+```
+
+Contoh:
+
+```yaml
+ssl_mode: self_signed
+ssl_validity_days: 365
+ssl_force_regenerate: false
+```
+
+Domain sertifikat berasal dari `ssl_domains`:
+
+```yaml
+ssl_domains:
+  - "{{ base_domain }}"
+  - "www.{{ base_domain }}"
+  - "{{ moodle_subdomain }}.{{ base_domain }}"
+  - "{{ prometheus_domain }}"
+  - "{{ grafana_domain }}"
+  - "{{ alertmanager_domain }}"
+```
+
+### 8.1. Jika hanya ingin memperbarui sertifikat
+
+Jalankan:
+
+```bash
+ansible-playbook -i inventory/hosts.ini playbooks/ssl-renew.yml \
+  --limit serverA \
+  --ask-vault-pass --ask-become-pass \
+  -e ssl_force_regenerate=true
+```
+
+Variabel `ssl_force_regenerate=true` memaksa pembuatan ulang sertifikat.
+
+Jangan membiarkan variabel tersebut aktif secara permanen jika tidak diperlukan.
+
+### 8.2. Jika domain berubah
+
+Sebelum regenerasi sertifikat:
+
+1. Perbarui `base_domain` jika domain utama berubah.
+2. Perbarui `moodle_subdomain` jika subdomain Moodle berubah.
+3. Periksa `website_server_names`.
+4. Periksa `ssl_domains`.
+5. Periksa konfigurasi DNS BIND9.
+6. Periksa konfigurasi virtual host Nginx.
+7. Periksa `moodle_wwwroot`.
+8. Periksa `prometheus_domain`, `grafana_domain`, dan `alertmanager_domain`.
+9. Regenerasi sertifikat.
+10. Validasi HTTPS semua layanan.
+
+Pastikan semua nama DNS yang digunakan layanan tercantum dalam SAN sertifikat.
+
+### 8.3. Jika IP berubah
+
+Jika IP digunakan sebagai SAN sertifikat, perbarui daftar SAN agar sesuai dengan identitas baru.
+
+Perubahan IP tidak selalu mengharuskan perubahan domain, tetapi tetap perlu memeriksa:
+
+- DNS A record.
+- Reverse DNS.
+- Sertifikat.
+- Nginx.
+- Endpoint monitoring.
+- Firewall.
+
+### 8.4. Verifikasi sertifikat
+
+Periksa SAN dan masa berlaku:
+
+```bash
+openssl x509 \
+  -in /opt/moodle/ssl/lingga-ramadhan.net.crt \
+  -noout -subject -issuer -dates -ext subjectAltName
+```
+
+Periksa HTTPS:
+
+```bash
+curl -kI https://e-learning.lingga-ramadhan.net
+```
+
+Opsi `-k` hanya menonaktifkan verifikasi sertifikat pada pengujian tersebut. Jangan menggunakannya sebagai solusi permanen untuk kepercayaan sertifikat.
+
+Untuk client yang menggunakan self-signed certificate, CA harus dipercaya secara terpisah pada perangkat client.
+
+### 8.5. Jika menggunakan CA resmi di kemudian hari
+
+Jika implementasi SSL berubah menjadi CA resmi:
+
+- Sesuaikan role SSL agar menggunakan metode penerbitan dan renewal yang benar.
+- Pastikan private key tidak masuk Git.
+- Pastikan sertifikat dan chain terpasang pada Nginx.
+- Periksa mekanisme renewal otomatis.
+- Periksa apakah PHP container masih perlu CA khusus.
+
+Jangan hanya mengganti nilai `ssl_mode` tanpa implementasi task yang mendukung mode tersebut.
+
+---
+
+## 9. Mengubah Konfigurasi BIND9
+
+BIND9 dikelola oleh role:
+
+```text
+roles/bind9/
+```
+
+Variabel utama berada di:
+
+```text
+inventory/group_vars/managed/main.yml
+```
+
+Variabel yang perlu diperhatikan:
+
+| Variabel | Fungsi |
+|---|---|
+| `bind_service` | Nama service BIND9 |
+| `bind_config_dir` | Direktori konfigurasi |
+| `bind_zone_name` | Nama forward zone |
+| `bind_test_record` | Nama record Moodle |
+| `bind_network_cidr` | Subnet yang digunakan untuk kebijakan DNS |
+| `bind_reverse_zone` | Nama reverse zone |
+| `bind_zone_file` | File forward zone |
+| `bind_reverse_file` | File reverse zone |
+| `bind_forwarders` | DNS forwarder |
+| `bind_zone_serial` | Serial zona |
+
+### 9.1. Menambah atau mengubah A record
+
+Template forward zone:
+
+```text
+roles/bind9/templates/db.domain.j2
+```
+
+Misalnya ingin menambahkan record:
+
+```dns
+grafana IN A 10.28.95.180
+```
+
+Tambahkan record tersebut pada template forward zone dengan format yang sesuai.
+
+Untuk Moodle, gunakan variabel `bind_test_record` jika record mengikuti nama subdomain Moodle.
+
+Jangan menambahkan record dengan IP lama setelah Server A berpindah alamat.
+
+### 9.2. Mengubah PTR record
+
+Template reverse zone:
+
+```text
+roles/bind9/templates/db.reverse.j2
+```
+
+Pastikan PTR mengarah ke hostname yang benar.
+
+Jika IP berubah, periksa kembali oktet reverse DNS dan nama zona.
+
+### 9.3. Mengubah deklarasi zona
+
+Template:
+
+```text
+roles/bind9/templates/named.conf.local.j2
+```
+
+Perubahan nama zona atau file zona harus konsisten dengan variabel:
+
+```yaml
+bind_zone_name:
+bind_reverse_zone:
+bind_zone_file:
+bind_reverse_file:
+```
+
+Jangan mengubah nama file di template tanpa menyesuaikan variabel yang digunakan task BIND9.
+
+### 9.4. Mengubah DNS forwarder
+
+Variabel:
+
+```yaml
+bind_forwarders:
+  - "1.1.1.1"
+  - "8.8.8.8"
+```
+
+Forwarder digunakan untuk query yang tidak dijawab secara otoritatif oleh zona lokal.
+
+Pastikan resolver yang dipilih dapat dijangkau oleh Server A.
+
+### 9.5. Validasi dan deploy BIND9
+
+Jalankan:
+
+```bash
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+  --limit serverA --tags dns \
+  --ask-vault-pass --ask-become-pass
+```
+
+Periksa konfigurasi:
+
+```bash
+sudo named-checkconf
+```
+
+Periksa forward zone:
+
+```bash
+sudo named-checkzone lingga-ramadhan.net \
+  /etc/bind/db.lingga-ramadhan.net
+```
+
+Periksa query:
+
+```bash
+dig @10.28.95.180 lingga-ramadhan.net
+dig @10.28.95.180 e-learning.lingga-ramadhan.net
+dig @10.28.95.180 grafana.lingga-ramadhan.net
+```
+
+Sesuaikan alamat server DNS dan nama zona dengan konfigurasi aktual.
+
+### 9.6. Mengubah subnet DNS
+
+Jika subnet berubah, periksa:
+
+- `server_network_cidr`.
+- `bind_network_cidr`.
+- `bind_reverse_zone`.
+- `bind_reverse_file`.
+- Forward zone.
+- Reverse zone.
+- Firewall.
+
+Jangan mengubah reverse zone hanya berdasarkan tebakan. Pastikan nama zona sesuai dengan subnet dan delegasi reverse DNS yang tersedia.
+
+---
+
+## 10. Monitoring Server B
 
 Prometheus pada Server A mengambil data monitoring dari endpoint yang disediakan Server B.
 
@@ -864,10 +1200,10 @@ Endpoint yang dapat dipantau bergantung pada feature flag dan layanan yang terse
 |---|---:|---|
 | Node Exporter | 9100 | CPU, memory, disk, dan network |
 | MariaDB Exporter | 9104 | Metrik MariaDB jika diaktifkan |
-| Docker metrics | Sesuai konfigurasi Docker daemon | Jika endpoint Docker metrics tersedia |
+| Docker metrics | 9323 | Jika endpoint Docker metrics tersedia |
 | Moodle HTTP probe | URL Moodle peer | Melalui Blackbox Exporter di Server A |
 
-### Ketentuan monitoring peer
+### 10.1. Ketentuan monitoring peer
 
 - Server A hanya membaca endpoint monitoring Server B.
 - Server B tidak menjadi target deployment Ansible.
@@ -877,7 +1213,7 @@ Endpoint yang dapat dipantau bergantung pada feature flag dan layanan yang terse
 - Jika Server B mati, target monitoring peer akan berstatus down. Kondisi tersebut tidak berarti Moodle Server A ikut mati.
 - Feature flag yang bernilai `false` tidak akan mengaktifkan monitoring endpoint tersebut.
 
-### Dashboard
+### 10.2. Dashboard
 
 Dashboard Server A dan Server B menampilkan metrik yang disesuaikan dengan target masing-masing.
 
@@ -903,7 +1239,420 @@ Query Active Alerts pada dashboard harus mengikuti label tersebut agar jumlah al
 
 ---
 
-## 9. Reset Monitoring
+## 11. Menambah Target Monitoring Baru
+
+Penambahan target monitoring dilakukan dengan mengubah konfigurasi Prometheus dan, jika diperlukan, konfigurasi Blackbox Exporter serta alert rules.
+
+File utama:
+
+```text
+roles/monitoring/templates/prometheus.yml.j2
+roles/monitoring/templates/blackbox.yml.j2
+roles/monitoring/templates/alert-rules.yml.j2
+```
+
+### 11.1. Menambah target Node Exporter
+
+Pastikan host baru:
+
+- Menjalankan Node Exporter.
+- Mendengarkan pada port yang benar.
+- Dapat diakses dari Server A.
+- Firewall mengizinkan koneksi dari Server A.
+
+Contoh target Node Exporter:
+
+```yaml
+- job_name: "serverC"
+  static_configs:
+    - targets:
+        - "10.28.95.40:9100"
+      labels:
+        host: "serverC"
+```
+
+Tambahkan konfigurasi tersebut pada bagian `scrape_configs` template Prometheus.
+
+Sesuaikan nama job, alamat IP, dan label dengan identitas host.
+
+Jangan mengubah target Server A yang sudah ada.
+
+### 11.2. Menambah target HTTP dengan Blackbox Exporter
+
+Untuk memantau endpoint HTTP atau HTTPS, gunakan Blackbox Exporter.
+
+Prometheus perlu melakukan probe melalui endpoint Blackbox Exporter, bukan melakukan scrape langsung ke website sebagai Node Exporter.
+
+Contoh konsep konfigurasi:
+
+```yaml
+- job_name: "example-http"
+  metrics_path: /probe
+  params:
+    module: [http_2xx]
+  static_configs:
+    - targets:
+        - https://example.internal
+  relabel_configs:
+    - source_labels: [__address__]
+      target_label: __param_target
+    - source_labels: [__param_target]
+      target_label: instance
+    - target_label: __address__
+      replacement: 10.28.95.180:9115
+```
+
+Pastikan alamat replacement sesuai dengan alamat Blackbox Exporter Server A.
+
+Jika menggunakan modul khusus, definisikan modul tersebut pada `blackbox.yml.j2`.
+
+Jangan menggunakan modul yang tidak didefinisikan.
+
+### 11.3. Menambah target MariaDB Exporter
+
+Untuk monitoring MariaDB:
+
+1. Pastikan MariaDB Exporter berjalan.
+2. Pastikan exporter dapat login menggunakan akun khusus monitoring.
+3. Pastikan port exporter dapat diakses Prometheus.
+4. Tambahkan target ke job scrape MariaDB.
+5. Pastikan konfigurasi TLS dan autentikasi sesuai jika digunakan.
+
+Jangan membuka port MariaDB `3306` ke jaringan publik hanya untuk monitoring.
+
+### 11.4. Deploy ulang monitoring
+
+Setelah mengubah template:
+
+```bash
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+  --limit serverA --tags monitoring \
+  --ask-vault-pass --ask-become-pass
+```
+
+Periksa target di Prometheus:
+
+```text
+https://prometheus.lingga-ramadhan.net/targets
+```
+
+Pastikan target berstatus `UP`.
+
+Jika target `DOWN`, periksa:
+
+- IP dan port target.
+- Status exporter.
+- Firewall.
+- Routing.
+- Konfigurasi scrape.
+- Log Prometheus.
+
+### 11.5. Menambah peer baru
+
+Konfigurasi repository saat ini menggunakan satu `peer_host`.
+
+Menambah Server C sebagai peer monitoring tidak cukup hanya menambahkan:
+
+```ini
+serverC
+```
+
+ke inventory.
+
+Perlu penyesuaian struktur konfigurasi peer, termasuk:
+
+- Variabel peer.
+- Target Node Exporter.
+- Target HTTP probe.
+- Target MariaDB Exporter.
+- Template Prometheus.
+- Alert rules.
+- Dashboard Grafana.
+
+Jangan memasukkan Server C ke grup `managed` jika Server C hanya ingin dimonitor.
+
+---
+
+## 12. Menambah Alert Prometheus
+
+Alert rules dikelola melalui template:
+
+```text
+roles/monitoring/templates/alert-rules.yml.j2
+```
+
+Prometheus menggunakan ekspresi PromQL untuk menentukan kondisi alert.
+
+### 12.1. Struktur alert
+
+Contoh:
+
+```yaml
+- alert: ExampleServiceDown
+  expr: up{job="example-service"} == 0
+  for: 2m
+  labels:
+    severity: warning
+    host: serverA
+  annotations:
+    summary: "Example service is unavailable"
+    description: "Prometheus cannot scrape the example service."
+```
+
+Keterangan:
+
+| Field | Fungsi |
+|---|---|
+| `alert` | Nama alert yang unik |
+| `expr` | Ekspresi PromQL |
+| `for` | Durasi kondisi harus terpenuhi sebelum alert aktif |
+| `labels` | Severity, host, peer, atau kategori |
+| `annotations` | Ringkasan dan deskripsi alert |
+
+### 12.2. Menambahkan alert baru
+
+Langkah:
+
+1. Tentukan layanan atau metrik yang ingin dipantau.
+2. Pastikan metrik tersedia di Prometheus.
+3. Uji ekspresi PromQL di halaman Prometheus.
+4. Tambahkan alert pada `alert-rules.yml.j2`.
+5. Pastikan nama alert tidak duplikat.
+6. Gunakan label yang konsisten.
+7. Tambahkan summary dan description yang jelas.
+8. Deploy ulang monitoring.
+9. Periksa status alert pada Prometheus.
+10. Periksa notifikasi Alertmanager jika kondisi alert terpenuhi.
+
+### 12.3. Contoh alert CPU tinggi
+
+```yaml
+- alert: ExampleHighCPU
+  expr: |
+    100 * (1 - avg by (instance) (
+      rate(node_cpu_seconds_total{mode="idle"}[5m])
+    )) > 85
+  for: 5m
+  labels:
+    severity: warning
+    host: serverA
+  annotations:
+    summary: "CPU usage is high"
+    description: "CPU usage has exceeded 85 percent for 5 minutes."
+```
+
+Sesuaikan threshold dengan kebutuhan sistem.
+
+### 12.4. Contoh alert target down
+
+```yaml
+- alert: ExampleTargetDown
+  expr: up{job="example-service"} == 0
+  for: 2m
+  labels:
+    severity: critical
+    host: serverA
+  annotations:
+    summary: "Monitoring target is down"
+    description: "The example service cannot be scraped by Prometheus."
+```
+
+Pastikan nilai `job` sesuai dengan nama job pada konfigurasi scrape.
+
+### 12.5. Label alert
+
+Gunakan label yang konsisten dengan dashboard dan konfigurasi monitoring.
+
+Contoh:
+
+```yaml
+labels:
+  severity: warning
+  host: serverA
+```
+
+Untuk peer:
+
+```yaml
+labels:
+  severity: warning
+  peer: serverB
+```
+
+Jangan mengganti nama label tanpa memeriksa query Grafana yang menggunakannya.
+
+### 12.6. Validasi alert
+
+Role monitoring menjalankan pemeriksaan konfigurasi menggunakan `promtool` setelah template dirender.
+
+Setelah deployment, periksa:
+
+```text
+https://prometheus.lingga-ramadhan.net/alerts
+```
+
+Periksa juga:
+
+```text
+https://alertmanager.lingga-ramadhan.net
+```
+
+Pastikan alert muncul dan notifikasi dapat diteruskan sesuai konfigurasi Alertmanager.
+
+---
+
+## 13. Menambah Query dan Panel Grafana
+
+Dashboard Grafana dikelola melalui template JSON:
+
+```text
+roles/monitoring/templates/serverA-dashboard.json.j2
+roles/monitoring/templates/serverB-dashboard.json.j2
+```
+
+Datasource diprovisioning oleh:
+
+```text
+roles/monitoring/templates/grafana-datasource.yml.j2
+```
+
+UID datasource saat ini:
+
+```text
+prometheus-peer
+```
+
+Jangan mengganti UID datasource tanpa memperbarui referensi pada dashboard.
+
+### 13.1. Contoh query PromQL
+
+**Status target:**
+
+```promql
+up
+```
+
+**CPU usage:**
+
+```promql
+100 * (1 - avg by (instance) (
+  rate(node_cpu_seconds_total{mode="idle"}[5m])
+))
+```
+
+**Memory usage:**
+
+```promql
+100 * (
+  1 - node_memory_MemAvailable_bytes
+  / node_memory_MemTotal_bytes
+)
+```
+
+**Disk usage:**
+
+```promql
+100 * (
+  1 - node_filesystem_avail_bytes{
+    mountpoint="/",
+    fstype!~"tmpfs|overlay"
+  }
+  / node_filesystem_size_bytes{
+    mountpoint="/",
+    fstype!~"tmpfs|overlay"
+  }
+)
+```
+
+**HTTP probe status:**
+
+```promql
+probe_success
+```
+
+**HTTP response time:**
+
+```promql
+probe_duration_seconds
+```
+
+**MariaDB active connections:**
+
+```promql
+mysql_global_status_threads_connected
+```
+
+**MariaDB query count:**
+
+```promql
+mysql_global_status_queries
+```
+
+Pastikan metric benar-benar tersedia pada target yang dipilih. Nama metric dan label dapat berbeda tergantung exporter serta versinya.
+
+### 13.2. Membuat panel melalui Grafana
+
+Untuk percobaan query:
+
+1. Buka Grafana.
+2. Buka dashboard yang sesuai.
+3. Pilih Add visualization atau Add panel.
+4. Pilih datasource Prometheus.
+5. Masukkan query PromQL.
+6. Pilih visualisasi.
+7. Atur unit dan legend.
+8. Periksa hasil query.
+9. Simpan jika diperlukan.
+
+UI Grafana dapat digunakan untuk menguji query sebelum perubahan dimasukkan ke template repository.
+
+### 13.3. Membuat panel permanen melalui template
+
+Untuk perubahan permanen:
+
+1. Buka `serverA-dashboard.json.j2` atau `serverB-dashboard.json.j2`.
+2. Tentukan dashboard yang sesuai dengan host yang ingin ditampilkan.
+3. Tambahkan objek panel JSON baru.
+4. Berikan ID panel yang unik dalam dashboard tersebut.
+5. Gunakan datasource UID `prometheus-peer`.
+6. Masukkan query PromQL.
+7. Atur title, type, unit, legend, dan layout.
+8. Validasi struktur JSON setelah template dirender.
+9. Deploy ulang monitoring.
+10. Periksa hasil dashboard.
+
+**Penting:** dashboard yang dikelola provisioning Ansible sebaiknya menjadikan template JSON sebagai sumber konfigurasi permanen.
+
+Perubahan manual di UI Grafana dapat tertimpa atau tidak tersimpan sebagai konfigurasi sumber. Jangan hanya mengandalkan perubahan UI jika dashboard harus dapat direproduksi melalui Ansible.
+
+### 13.4. Memilih dashboard
+
+| Jenis metrik | Template |
+|---|---|
+| CPU, memory, disk Server A | `serverA-dashboard.json.j2` |
+| Moodle Server A | `serverA-dashboard.json.j2` |
+| MariaDB Server A | `serverA-dashboard.json.j2` |
+| CPU, memory, disk peer | `serverB-dashboard.json.j2` |
+| Moodle peer | `serverB-dashboard.json.j2` |
+| MariaDB peer | `serverB-dashboard.json.j2` |
+
+Jangan memasukkan metrik peer ke dashboard Server A tanpa label atau filter yang benar.
+
+### 13.5. Deploy ulang dashboard
+
+Setelah mengubah template dashboard:
+
+```bash
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+  --limit serverA --tags monitoring \
+  --ask-vault-pass --ask-become-pass
+```
+
+Periksa dashboard melalui Grafana dan pastikan semua panel menggunakan datasource yang benar.
+
+---
+
+## 14. Reset Monitoring
 
 Reset monitoring hanya menyentuh komponen monitoring Server A.
 
@@ -913,11 +1662,11 @@ Periksa isi:
 playbooks/reset-monitoring.yml
 ```
 
-### 9.1. Reset konfigurasi monitoring
+### 14.1. Reset konfigurasi monitoring
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/reset-monitoring.yml \
-  --limit serverA --ask-vault-pass
+  --limit serverA --ask-vault-pass --ask-become-pass
 ```
 
 Reset mode default mempertahankan data historis Prometheus/Alertmanager dan database Grafana sesuai implementasi playbook.
@@ -926,10 +1675,11 @@ Setelah reset, deploy kembali monitoring:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --tags monitoring --limit serverA --ask-vault-pass
+  --tags monitoring --limit serverA \
+  --ask-vault-pass --ask-become-pass
 ```
 
-### 9.2. Reset penuh monitoring
+### 14.2. Reset penuh monitoring
 
 Reset penuh dapat menghapus data historis Prometheus/Alertmanager dan state Grafana.
 
@@ -937,34 +1687,35 @@ Jalankan hanya jika memang ingin menghapus data tersebut:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/reset-monitoring.yml \
-  --limit serverA --ask-vault-pass \
+  --limit serverA \
+  --ask-vault-pass --ask-become-pass \
   -e reset_mode=full \
   -e confirm_full_reset=true
 ```
 
 Jangan menjalankan reset penuh jika data historis masih diperlukan.
 
-### Important: MySQL Exporter After Full Monitoring Reset
+### 14.3. MySQL Exporter setelah reset penuh
 
-The full monitoring reset removes the `moodle-mysql-exporter` container.
-This exporter is managed by the Moodle Docker Compose stack, not by the
-monitoring role.
+Reset monitoring penuh menghapus container `moodle-mysql-exporter`.
 
-The Moodle application, MariaDB container, and Moodle volumes are preserved
-during the reset. However, the MySQL exporter must be recreated by running
-the Moodle deployment playbook:
+Exporter tersebut dikelola oleh Moodle Docker Compose stack, bukan oleh monitoring role.
+
+Moodle, MariaDB, dan volume Moodle dipertahankan sesuai implementasi reset.
+
+Untuk membuat ulang exporter, jalankan deployment Moodle:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --limit serverA --ask-vault-pass --ask-become-pass --tags moodle
+  --limit serverA --tags moodle \
+  --ask-vault-pass --ask-become-pass
 ```
 
-**Catatan:** ini berlaku untuk `reset_mode=full`, karena mode `config` tidak menghapus container exporter.
-
+Catatan: ini berlaku untuk `reset_mode=full`, karena mode `config` tidak menghapus container exporter.
 
 ---
 
-## 10. Reset Deployment Moodle Server A
+## 15. Reset Deployment Moodle Server A
 
 Playbook:
 
@@ -976,7 +1727,7 @@ Digunakan untuk menghapus deployment Moodle Server A agar proses restore dan dep
 
 Reset ini **bukan** reset seluruh infrastruktur Server A.
 
-### 10.1. Komponen yang dihapus
+### 15.1. Komponen yang dihapus
 
 Reset deployment Moodle mencakup komponen berikut sesuai implementasi playbook:
 
@@ -994,7 +1745,7 @@ Image PHP legacy dihapus untuk membersihkan sisa deployment versi sebelumnya. Im
 
 Pastikan backup tersedia dan sudah diverifikasi.
 
-### 10.2. Komponen yang dipertahankan
+### 15.2. Komponen yang dipertahankan
 
 Reset dirancang untuk mempertahankan komponen di luar deployment Moodle, antara lain:
 
@@ -1014,13 +1765,13 @@ Reset dirancang untuk mempertahankan komponen di luar deployment Moodle, antara 
 
 Periksa implementasi playbook sebelum mengasumsikan file atau direktori tertentu dipertahankan. Reset ini tidak dimaksudkan untuk menghapus seluruh Docker image, Docker Engine, atau data monitoring.
 
-### 10.3. Pemeriksaan sebelum reset
+### 15.3. Pemeriksaan sebelum reset
 
 Periksa sintaks:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/reset-serverA.yml \
-  --syntax-check --ask-vault-pass
+  --syntax-check
 ```
 
 Pastikan:
@@ -1032,15 +1783,16 @@ Pastikan:
 - Tidak ada data Moodle aktif yang masih diperlukan.
 - IP Server A sesuai dengan teks konfirmasi.
 
-### 10.4. Menjalankan reset
+### 15.4. Menjalankan reset
 
 Contoh:
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/reset-serverA.yml \
-  --limit serverA --ask-vault-pass \
+  --limit serverA \
+  --ask-vault-pass --ask-become-pass \
   -e confirm_serverA_reset=true \
-  -e reset_confirmation_text=RESET_SERVERA_MOODLE_TO_10.28.95.38
+  -e reset_confirmation_text=RESET_SERVERA_MOODLE_TO_10.28.95.180
 ```
 
 Ganti IP pada teks konfirmasi dengan nilai `server_ip` aktual.
@@ -1053,7 +1805,7 @@ RESET_SERVERA_MOODLE_TO_<IP_SERVER_A>
 
 Playbook memiliki pemeriksaan keamanan untuk mencegah reset dijalankan pada target yang salah.
 
-### 10.5. Setelah reset
+### 15.5. Setelah reset
 
 Setelah reset berhasil, ulangi proses:
 
@@ -1066,9 +1818,9 @@ Setelah reset berhasil, ulangi proses:
 
 ---
 
-## 11. Git dan File Rahasia
+## 16. Git dan File Rahasia
 
-### Boleh masuk Git
+### 16.1. File yang boleh masuk Git
 
 - Playbook.
 - Role.
@@ -1078,7 +1830,7 @@ Setelah reset berhasil, ulangi proses:
 - README.
 - Dokumentasi.
 
-### Jangan commit
+### 16.2. File yang jangan di-commit
 
 - `inventory/group_vars/managed/vault.yml` asli.
 - Password dan secret.
@@ -1091,7 +1843,7 @@ Setelah reset berhasil, ulangi proses:
 - `moodledata`.
 - Backup rollback.
 
-Sebelum commit:
+### 16.3. Pemeriksaan sebelum commit
 
 ```bash
 git status --short
@@ -1107,7 +1859,7 @@ git diff --cached
 
 Pastikan tidak ada secret atau file backup yang ikut masuk Git.
 
-### Contoh commit dan push
+### 16.4. Contoh commit dan push
 
 Periksa branch:
 
@@ -1134,17 +1886,19 @@ git diff --cached
 Jika sudah benar:
 
 ```bash
-git commit -m "docs: update deployment and reset documentation"
+git commit -m "docs: update deployment and operations guide"
 git push origin main
 ```
 
 Sesuaikan nama branch jika tidak menggunakan `main`.
 
+Jangan melakukan commit atau push sebelum seluruh perubahan kode dan dokumentasi selesai diperiksa.
+
 ---
 
-## 12. Troubleshooting dan Batasan
+## 17. Troubleshooting dan Batasan
 
-### SSH gagal
+### 17.1. SSH gagal
 
 Periksa:
 
@@ -1157,7 +1911,7 @@ Periksa:
 
 Pastikan SSH berfungsi sebelum menjalankan Ansible.
 
-### Backup ditolak
+### 17.2. Backup ditolak
 
 Periksa:
 
@@ -1169,19 +1923,19 @@ Periksa:
 
 Jangan menonaktifkan pemeriksaan hash untuk melewati validasi.
 
-### Restore gagal karena direktori tidak kosong
+### 17.3. Restore gagal karena direktori tidak kosong
 
 Jangan langsung menghapus direktori.
 
 Periksa isi direktori dan pastikan data boleh diganti sebelum melanjutkan.
 
-### Database tidak bisa login setelah Vault berubah
+### 17.4. Database tidak bisa login setelah Vault berubah
 
 Password pada MariaDB volume yang sudah pernah diinisialisasi tidak otomatis berubah hanya karena nilai Vault diperbarui.
 
 Jangan menghapus volume sebagai jalan pintas. Periksa akun database, volume, dan prosedur rotasi password.
 
-### Moodle tidak tampil
+### 17.5. Moodle tidak tampil
 
 Periksa:
 
@@ -1189,98 +1943,218 @@ Periksa:
 - Log PHP-FPM.
 - Log Nginx.
 - Log MariaDB.
-- `config.php`.
+- Konfigurasi `config.php`.
+- Kesesuaian `wwwroot`.
 - DNS.
-- Host dan SNI Nginx.
-- Permission source dan moodledata.
-- Koneksi database.
+- Sertifikat SSL.
+- Hak akses `moodledata`.
 
-### Website masih placeholder
+Perintah pemeriksaan:
 
-Pastikan konten website asli sudah disalin ke:
+```bash
+docker ps
+```
+
+```bash
+docker logs moodle
+docker logs moodle-db
+docker logs moodle-nginx
+```
+
+### 17.6. Prometheus target DOWN
+
+Periksa:
+
+- Status exporter.
+- IP dan port target.
+- Firewall.
+- Routing.
+- Konfigurasi scrape.
+- Log Prometheus.
+
+Periksa target melalui:
 
 ```text
-/opt/moodle/web
+https://prometheus.lingga-ramadhan.net/targets
 ```
 
-pada Server A.
+Jika target peer DOWN, pastikan Server B memang aktif dan endpoint exporter tersedia.
 
-### Server B tidak menampilkan data monitoring
+### 17.7. Alert tidak muncul
 
 Periksa:
 
-- Server B aktif.
-- Exporter berjalan.
-- Feature flag monitoring sesuai kebutuhan.
-- Target IP benar.
-- Port exporter benar.
-- Firewall mengizinkan IP Server A.
-- Konfigurasi Prometheus sudah diperbarui.
-
-### Grafana tidak dapat mengambil data Prometheus
+- Apakah metric tersedia.
+- Apakah ekspresi PromQL menghasilkan data.
+- Apakah label selector sesuai.
+- Apakah kondisi `for` sudah terpenuhi.
+- Apakah konfigurasi alert berhasil dimuat.
+- Apakah Alertmanager menerima alert.
 
 Periksa:
 
-- Prometheus berjalan.
-- Prometheus listen pada alamat yang sesuai.
-- Port Prometheus dapat diakses.
-- URL datasource Grafana benar.
-- Target scrape Prometheus berstatus sesuai kondisi layanan.
-
-### Batasan pengujian
-
-Syntax check dan validasi Ansible tidak menjamin seluruh layanan berhasil secara end-to-end.
-
-Lakukan pengujian bertahap:
-
-1. Syntax check.
-2. Inventory dan daftar host.
-3. Koneksi SSH.
-4. Deployment infrastruktur.
-5. Restore Moodle.
-6. Deployment Moodle.
-7. Validasi otomatis.
-8. Pengujian manual.
-
-Simpan output setiap tahap untuk dokumentasi dan audit project.
-
-### Catatan Password Ansible (Vault dan Sudo)
-
-Pada konfigurasi proyek ini, Server A menggunakan password untuk privilege escalation (`sudo`). Oleh karena itu, saat menjalankan playbook yang membutuhkan `become: true`, gunakan dua opsi berikut:
-
-- `--ask-vault-pass`: meminta password Ansible Vault untuk membaca variabel rahasia.
-- `--ask-become-pass` atau `-K`: meminta password sudo Linux pada Server A.
-
-**Contoh menjalankan seluruh deployment:**
-
-```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --limit serverA \
-  --ask-vault-pass \
-  --ask-become-pass
+```text
+https://prometheus.lingga-ramadhan.net/alerts
 ```
 
-**Contoh menjalankan tag tertentu:**
+### 17.8. Grafana menampilkan No Data
+
+Periksa:
+
+- Datasource Prometheus.
+- UID datasource.
+- Query PromQL.
+- Nama metric.
+- Label selector.
+- Rentang waktu dashboard.
+- Status Prometheus.
+
+Jika dashboard diprovisioning melalui Ansible, pastikan perubahan permanen dilakukan pada template JSON, bukan hanya melalui UI.
+
+### 17.9. DNS tidak resolve
+
+Periksa:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --limit serverA \
-  --tags monitoring \
-  --ask-vault-pass \
-  --ask-become-pass
+sudo named-checkconf
 ```
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
-  --limit serverA \
-  --tags infrastructure \
-  --ask-vault-pass \
-  --ask-become-pass
+sudo systemctl status bind9
 ```
 
-Ketika perintah dijalankan, Ansible akan meminta dua password secara terpisah:
+```bash
+dig @10.28.95.180 lingga-ramadhan.net
+```
 
-1. `Vault password:` — masukkan password Ansible Vault.
-2. `BECOME password:` — masukkan password sudo Server A.
+Periksa pula:
 
-**Catatan:** Opsi `--ask-become-pass` diperlukan ketika task menggunakan privilege escalation (`become`). Jika playbook atau task tidak membutuhkan `become`, opsi tersebut tidak wajib digunakan.
+- Forward zone.
+- Reverse zone.
+- Serial zona.
+- Record A dan PTR.
+- Gateway.
+- Resolver OS.
+- Firewall TCP/UDP 53.
+
+### 17.10. Sertifikat tidak dipercaya browser
+
+Sertifikat yang digunakan adalah self-signed. Browser tidak otomatis mempercayainya.
+
+Periksa:
+
+- Masa berlaku.
+- SAN.
+- Domain yang diakses.
+- Sertifikat yang dipasang pada Nginx.
+- Apakah CA sudah dipercaya oleh client.
+
+Jangan menganggap `curl -k` sebagai penyelesaian masalah trust sertifikat.
+
+### 17.11. Batasan sistem
+
+- Server B hanya peer monitoring, bukan target deployment.
+- Konfigurasi peer saat ini menggunakan satu `peer_host`.
+- Mengaktifkan monitoring peer tidak otomatis memasang exporter pada peer.
+- Restore Moodle belum menyediakan rollback otomatis.
+- Website statis asli tidak disediakan oleh repository dan perlu disiapkan terpisah.
+- Self-signed certificate memerlukan pengaturan trust pada client.
+- Perubahan manual dashboard Grafana tidak menggantikan template provisioning Ansible.
+- Perubahan IP harus dilakukan pada sistem operasi dan inventory secara terpisah.
+- Reset Moodle dan reset monitoring merupakan prosedur berbeda dan tidak boleh digunakan sebagai jalan pintas untuk perubahan konfigurasi.
+
+---
+
+## 18. Referensi Struktur Repository
+
+Struktur utama repository:
+
+```text
+.
+├── ansible.cfg
+├── requirements.yml
+├── hosts.ini
+├── inventory/
+│   ├── hosts.ini
+│   ├── host_vars/
+│   │   ├── serverA.yml
+│   │   └── serverB.yml
+│   └── group_vars/
+│       └── managed/
+│           ├── main.yml
+│           ├── vault.yml.example
+│           └── vault.yml
+├── playbooks/
+│   ├── site.yml
+│   ├── restore-moodle.yml
+│   ├── validate.yml
+│   ├── reset-monitoring.yml
+│   ├── reset-serverA.yml
+│   └── ssl-renew.yml
+└── roles/
+    ├── common/
+    ├── bind9/
+    ├── docker_engine/
+    ├── ssl/
+    ├── website/
+    ├── moodle/
+    └── monitoring/
+```
+
+Beberapa role memiliki subdirektori `tasks`, `handlers`, dan `templates`.
+
+Untuk melihat seluruh file:
+
+```bash
+find roles playbooks inventory -type f | sort
+```
+
+---
+
+## 19. Checklist Operasional
+
+### Sebelum deployment
+
+- [ ] Inventory Server A benar.
+- [ ] Server B tidak masuk grup managed.
+- [ ] IP dan subnet sesuai Netplan.
+- [ ] SSH berhasil.
+- [ ] Ansible collection terpasang.
+- [ ] Vault sudah dibuat dan dienkripsi.
+- [ ] Backup tersedia dan SHA-256 cocok.
+- [ ] Website statis asli sudah disiapkan.
+
+### Setelah deployment
+
+- [ ] BIND9 berjalan.
+- [ ] DNS forward dan reverse sesuai.
+- [ ] Docker Engine berjalan.
+- [ ] Prometheus berjalan.
+- [ ] Grafana berjalan.
+- [ ] Alertmanager berjalan.
+- [ ] Node Exporter berjalan.
+- [ ] Blackbox Exporter berjalan.
+- [ ] cAdvisor berjalan.
+- [ ] Moodle PHP-FPM berjalan.
+- [ ] MariaDB sehat.
+- [ ] Nginx berjalan.
+- [ ] HTTPS Moodle dapat diakses.
+- [ ] Website statis dapat diakses.
+- [ ] Dashboard Grafana menampilkan data.
+- [ ] Alert Prometheus dapat dievaluasi.
+- [ ] Peer monitoring sesuai kondisi Server B.
+
+### Sebelum perubahan konfigurasi
+
+- [ ] Periksa variabel yang akan diubah.
+- [ ] Periksa template yang menggunakan variabel tersebut.
+- [ ] Periksa handler terkait.
+- [ ] Periksa tag task.
+- [ ] Jalankan syntax check.
+- [ ] Jalankan `git diff --check`.
+- [ ] Simpan backup konfigurasi penting.
+- [ ] Validasi hasil setelah deployment.
+
+---
+
+**Akhir dokumentasi.**

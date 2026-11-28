@@ -1,3 +1,4 @@
+
 ---
 - name: Restore the verified Moodle source, moodledata and SQL onto fresh Server A
   hosts: serverA
@@ -12,6 +13,7 @@
     restore_sql_file: "{{ restore_backup_dir }}/moodle.sql.gz"
     restore_source_file: "{{ restore_backup_dir }}/moodle-source.tar.gz"
     restore_data_file: "{{ restore_backup_dir }}/moodledata.tar.gz"
+
   tasks:
     - name: Require explicit confirmation for Server A only
       ansible.builtin.assert:
@@ -44,9 +46,9 @@
         path: "{{ item.path }}"
         checksum_algorithm: sha256
       loop:
-        - { path: "{{ restore_sql_file }}", expected: "{{ moodle_sql_sha256 }}" }
-        - { path: "{{ restore_source_file }}", expected: "{{ moodle_source_sha256 }}" }
-        - { path: "{{ restore_data_file }}", expected: "{{ moodledata_sha256 }}" }
+        - path: "{{ restore_sql_file }}"
+        - path: "{{ restore_source_file }}"
+        - path: "{{ restore_data_file }}"
       register: restore_hashes
 
     - name: Reject any backup that differs from the audited source
@@ -68,25 +70,21 @@
         - "{{ moodle_code_dir }}"
         - "{{ moodle_data_dir }}"
 
-    - name: Check destination code directory before restore
+    - name: Check destination directories before restore
       ansible.builtin.find:
-        paths: "{{ moodle_code_dir }}"
+        paths: "{{ item }}"
         recurse: true
         hidden: true
-      register: existing_code
-
-    - name: Check destination moodledata directory before restore
-      ansible.builtin.find:
-        paths: "{{ moodle_data_dir }}"
-        recurse: true
-        hidden: true
-      register: existing_data
+        file_type: any
+      loop:
+        - "{{ moodle_code_dir }}"
+        - "{{ moodle_data_dir }}"
+      register: existing_moodle_dirs
 
     - name: Refuse to overwrite any existing Moodle installation or data
       ansible.builtin.assert:
         that:
-          - existing_code.matched | int == 0
-          - existing_data.matched | int == 0
+          - existing_moodle_dirs.results | map(attribute='matched') | map('int') | max == 0
         fail_msg: >-
           Direktori tujuan tidak kosong. Restore otomatis berhenti agar instalasi
           atau data yang sudah ada tidak tertimpa. Backup/bersihkan secara manual
@@ -105,61 +103,50 @@
         group: root
         mode: "0700"
 
-    - name: Extract verified Moodle source archive
+    - name: Extract verified Moodle archives
       ansible.builtin.unarchive:
-        src: "{{ restore_source_file }}"
+        src: "{{ item.src }}"
         dest: "{{ restore_stage_dir }}"
         remote_src: true
+      loop:
+        - src: "{{ restore_source_file }}"
+        - src: "{{ restore_data_file }}"
 
-    - name: Extract verified Moodledata archive
-      ansible.builtin.unarchive:
-        src: "{{ restore_data_file }}"
-        dest: "{{ restore_stage_dir }}"
-        remote_src: true
-
-    - name: Verify the expected source archive layout
+    - name: Verify expected archive layout
       ansible.builtin.stat:
-        path: "{{ restore_stage_dir }}/moodle/public/version.php"
-      register: staged_version
-
-    - name: Verify the expected moodledata archive layout
-      ansible.builtin.stat:
-        path: "{{ restore_stage_dir }}/moodledata/filedir"
-      register: staged_filedir
+        path: "{{ item.path }}"
+      loop:
+        - path: "{{ restore_stage_dir }}/moodle/public/version.php"
+        - path: "{{ restore_stage_dir }}/moodledata/filedir"
+      register: staged_layout
 
     - name: Require valid Moodle source and moodledata layout
       ansible.builtin.assert:
         that:
-          - staged_version.stat.exists
-          - staged_filedir.stat.isdir | default(false)
-        fail_msg: "Struktur archive tidak sesuai: butuh moodle/public/version.php dan moodledata/filedir."
+          - staged_layout.results[0].stat.isreg | default(false)
+          - staged_layout.results[1].stat.isdir | default(false)
+        fail_msg: >-
+          Struktur archive tidak sesuai: butuh moodle/public/version.php
+          dan moodledata/filedir.
 
-    - name: Verify Moodle release in the extracted source
+    - name: Verify Moodle release and build
       ansible.builtin.command:
         argv:
           - grep
           - -F
-          - "{{ moodle_version_expected }}"
+          - "{{ item.value }}"
           - "{{ restore_stage_dir }}/moodle/public/version.php"
-      changed_when: false
-
-    - name: Verify Moodle build in the extracted source
-      ansible.builtin.command:
-        argv:
-          - grep
-          - -F
-          - "{{ moodle_build_expected }}"
-          - "{{ restore_stage_dir }}/moodle/public/version.php"
+      loop:
+        - value: "{{ moodle_version_expected }}"
+        - value: "{{ moodle_build_expected }}"
       changed_when: false
 
     - name: Count SQL tables in the compressed source dump
-      ansible.builtin.command:
-        argv:
-          - bash
-          - -o
-          - pipefail
-          - -c
-          - "gzip -dc {{ restore_sql_file | quote }} | grep -c '^CREATE TABLE'"
+      ansible.builtin.shell: |
+        set -o pipefail
+        gzip -dc {{ restore_sql_file | quote }} | awk '/^CREATE TABLE/{n++} END{print n+0}'
+      args:
+        executable: /bin/bash
       register: source_sql_tables
       changed_when: false
 
@@ -169,16 +156,17 @@
           - source_sql_tables.stdout | int > 0
         fail_msg: "Dump SQL tidak memiliki CREATE TABLE. Import dibatalkan."
 
-
-    - name: Require protected database credentials
+    - name: Require valid database credentials
       ansible.builtin.assert:
         that:
           - vault_moodle_db_root_password is defined
+          - vault_moodle_db_root_password | length > 0
           - vault_moodle_db_password is defined
-        fail_msg: "Isi dan encrypt Vault sebelum restore database."
+          - vault_moodle_db_password | length > 0
+        fail_msg: "Password root dan user Moodle harus tersedia di Vault."
       no_log: true
 
-    - name: Ensure Compose bind-mount directories exist
+    - name: Ensure remaining Compose bind-mount directories exist
       ansible.builtin.file:
         path: "{{ item }}"
         state: directory
@@ -186,8 +174,6 @@
         group: root
         mode: "0755"
       loop:
-        - "{{ moodle_code_dir }}"
-        - "{{ moodle_data_dir }}"
         - "{{ moodle_web_dir }}"
         - "{{ moodle_php_build_dir }}"
         - "{{ moodle_nginx_dir }}"
@@ -233,14 +219,6 @@
       until: mariadb_ready.rc == 0
       changed_when: false
 
-    - name: Verify MariaDB root password is defined
-      ansible.builtin.assert:
-        that:
-          - vault_moodle_db_root_password is defined
-          - vault_moodle_db_root_password | length > 0
-        fail_msg: "Password root MariaDB dari Vault tidak tersedia."
-      no_log: true
-
     - name: Wait for MariaDB root authentication
       ansible.builtin.command:
         argv:
@@ -260,23 +238,6 @@
       until: mariadb_auth.rc == 0 and mariadb_auth.stdout | trim == '1'
       changed_when: false
       no_log: true
-
-    - name: Check that the prepared local MariaDB container is running
-      ansible.builtin.command:
-        argv:
-          - docker
-          - inspect
-          - -f
-          - "{{ '{{' }}.State.Running{{ '}}' }}"
-          - "{{ moodle_container_db }}"
-      register: db_container_running
-      changed_when: false
-
-    - name: Require local MariaDB container to be running
-      ansible.builtin.assert:
-        that:
-          - db_container_running.stdout == 'true'
-        fail_msg: "Persiapan MariaDB gagal. Restore dibatalkan."
 
     - name: Check whether the target Moodle database already contains tables
       ansible.builtin.command:
