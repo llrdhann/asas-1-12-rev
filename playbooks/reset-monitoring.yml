@@ -1,7 +1,7 @@
 
 ---
 # Reset monitoring stack on Server A only.
-# Never removes Moodle, MariaDB, BIND9, Docker Engine, or Moodle volumes.
+# Pre-installed Prometheus binary and Grafana package are preserved.
 
 - name: Reset monitoring stack on Server A only
   hosts: serverA
@@ -38,7 +38,7 @@
       - "{{ prometheus_config_dir }}"
       - "{{ alertmanager_config_dir }}"
       - "{{ blackbox_config_dir }}"
-      - /etc/grafana
+      - /etc/grafana/provisioning
 
     monitoring_service_units:
       - /etc/systemd/system/node_exporter.service
@@ -46,13 +46,18 @@
       - /etc/systemd/system/alertmanager.service
       - /etc/systemd/system/blackbox_exporter.service
 
+    # Only remove binaries installed and managed by Ansible.
+    # Prometheus is pre-installed manually and must be preserved.
     monitoring_binaries:
-      - /usr/local/bin/node_exporter
-      - /usr/local/bin/prometheus
-      - /usr/local/bin/promtool
-      - /usr/local/bin/alertmanager
-      - /usr/local/bin/amtool
-      - /usr/local/bin/blackbox_exporter
+      - "{{ node_exporter_bin_dir }}/node_exporter"
+      - "{{ alertmanager_bin_dir }}/alertmanager"
+      - "{{ alertmanager_bin_dir }}/amtool"
+      - "{{ blackbox_exporter_bin_dir }}/blackbox_exporter"
+
+    monitoring_binary_directories:
+      - "{{ node_exporter_bin_dir }}"
+      - "{{ alertmanager_bin_dir }}"
+      - "{{ blackbox_exporter_bin_dir }}"
 
     monitoring_service_users:
       - node_exporter
@@ -67,13 +72,11 @@
 
     monitoring_temp_paths:
       - /tmp/node_exporter.tar.gz
-      - /tmp/prometheus.tar.gz
       - /tmp/alertmanager.tar.gz
       - /tmp/blackbox_exporter.tar.gz
 
     monitoring_temp_directories:
       - "/tmp/node_exporter-{{ node_exporter_version }}.{{ architecture }}"
-      - "/tmp/prometheus-{{ prometheus_version }}.{{ architecture }}"
       - "/tmp/alertmanager-{{ alertmanager_version }}.{{ architecture }}"
       - "/tmp/blackbox_exporter-{{ blackbox_exporter_version }}.{{ architecture }}"
 
@@ -135,11 +138,18 @@
       loop: "{{ monitoring_service_units }}"
       when: reset_mode == 'full'
 
-    - name: Remove monitoring binaries
+    - name: Remove Ansible-managed monitoring binaries
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
       loop: "{{ monitoring_binaries }}"
+      when: reset_mode == 'full'
+
+    - name: Remove Ansible-managed monitoring binary directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ monitoring_binary_directories }}"
       when: reset_mode == 'full'
 
     - name: Remove monitoring temporary archives
@@ -147,23 +157,6 @@
         path: "{{ item }}"
         state: absent
       loop: "{{ monitoring_temp_paths + monitoring_temp_directories }}"
-      when: reset_mode == 'full'
-
-    - name: Purge Grafana package
-      ansible.builtin.apt:
-        name: grafana
-        state: absent
-        purge: true
-        autoremove: false
-      when: reset_mode == 'full'
-
-    - name: Remove Grafana APT repository and signing key
-      ansible.builtin.file:
-        path: "{{ item }}"
-        state: absent
-      loop:
-        - /etc/apt/sources.list.d/grafana.list
-        - /etc/apt/keyrings/grafana.asc
       when: reset_mode == 'full'
 
     - name: Remove monitoring service accounts
@@ -183,8 +176,10 @@
         msg: >-
           Reset {{ reset_mode }} selesai pada Server A ({{ server_ip }}).
           {% if reset_mode == 'config' %}
-          Data historis tetap dipertahankan.
+          Konfigurasi monitoring dihapus, data historis dipertahankan.
           {% else %}
-          Instalasi dan data monitoring telah dihapus.
+          Data, konfigurasi, service unit, dan binary exporter yang dikelola
+          Ansible telah dihapus. Binary Prometheus pre-install dan paket
+          Grafana tetap dipertahankan.
           {% endif %}
           Docker Engine dan Moodle stack tetap dipertahankan.

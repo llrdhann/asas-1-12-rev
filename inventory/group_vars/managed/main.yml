@@ -94,18 +94,28 @@ docker_metrics_port: 9323
 mysql_exporter_port: 9104
 cadvisor_port: 8080
 
+monitoring_root: /opt/monitoring
+
 prometheus_user: prometheus
 node_exporter_user: node_exporter
 alertmanager_user: alertmanager
 blackbox_exporter_user: blackbox_exporter
-prometheus_config_dir: /etc/prometheus
-prometheus_data_dir: /var/lib/prometheus
-alertmanager_config_dir: /etc/alertmanager
-alertmanager_data_dir: /var/lib/alertmanager
-blackbox_config_dir: /etc/blackbox_exporter
-prometheus_listen_address: "{{ server_ip }}:{{ prometheus_port }}"
-grafana_repo_key: https://apt.grafana.com/gpg.key
 
+prometheus_bin_dir: "{{ monitoring_root }}/prometheus/bin"
+prometheus_config_dir: "{{ monitoring_root }}/prometheus/conf"
+prometheus_data_dir: "{{ monitoring_root }}/prometheus/data"
+
+node_exporter_bin_dir: "{{ monitoring_root }}/node_exporter/bin"
+
+alertmanager_bin_dir: "{{ monitoring_root }}/alertmanager/bin"
+alertmanager_config_dir: "{{ monitoring_root }}/alertmanager/conf"
+alertmanager_data_dir: "{{ monitoring_root }}/alertmanager/data"
+
+blackbox_exporter_bin_dir: "{{ monitoring_root }}/blackbox_exporter/bin"
+blackbox_config_dir: "{{ monitoring_root }}/blackbox_exporter/conf"
+
+
+prometheus_listen_address: "{{ server_ip }}:{{ prometheus_port }}"
 peer_host: serverB
 peer_ip: "{{ hostvars[peer_host].server_ip }}"
 # Server B is owned by a friend. This repository only scrapes its existing
