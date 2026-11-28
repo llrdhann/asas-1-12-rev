@@ -10,7 +10,7 @@ alertmanager_version: "0.35.0"
 blackbox_exporter_version: "0.29.1"
 architecture: "{{ 'linux-arm64' if ansible_architecture == 'aarch64' else 'linux-amd64' }}"
 
-docker_apt_arch: amd64
+docker_apt_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"
 
 # Standalone Moodle stack copied from the source architecture (host Bind9 + Docker services).
 moodle_version_expected: "5.2.3+"
@@ -40,8 +40,6 @@ moodle_backup_dir: /opt/moodle/backup
 moodle_source_sha256: "5fc407337058c89721f3ed96a8badd59ab3a8e234e3eb2db4690e5389716073a"
 moodledata_sha256: "4292cc42c7d86bd6ce732c23cad0f4f267e915ead45649afb29b3c15c325fa17"
 moodle_sql_sha256: "878de0beec19a42dac9e6b343d6561ccebef3e888eef4f403feae2a88432188c"
-moodle_source_restore_enabled: false
-moodle_restore_confirmation: ""
 moodle_container_php: moodle
 moodle_container_db: moodle-db
 moodle_container_nginx: moodle-nginx
@@ -61,7 +59,6 @@ ssl_cert_file: "{{ moodle_ssl_dir }}/{{ base_domain }}.crt"
 ssl_key_file: "{{ moodle_ssl_dir }}/{{ base_domain }}.key"
 
 # Bind9 authoritative zones; recursion is restricted to the local subnet.
-bind_package: bind9
 bind_service: named
 bind_config_dir: /etc/bind
 
@@ -122,7 +119,6 @@ peer_cadvisor_monitor_enabled: false
 peer_node_exporter_target: "{{ peer_ip }}:{{ node_exporter_port }}"
 peer_mariadb_exporter_target: "{{ peer_ip }}:{{ mysql_exporter_port }}"
 
-docker_daemon_config_path: /etc/docker/daemon.json
 alert_cpu_percent: 85
 alert_memory_percent: 90
 alert_disk_percent: 90
@@ -136,8 +132,3 @@ alert_email_enabled: true
 prometheus_domain: "prometheus.{{ base_domain }}"
 grafana_domain: "grafana.{{ base_domain }}"
 alertmanager_domain: "alertmanager.{{ base_domain }}"
-
-monitoring_domains:
-  - "{{ prometheus_domain }}"
-  - "{{ grafana_domain }}"
-  - "{{ alertmanager_domain }}"
