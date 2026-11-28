@@ -60,7 +60,7 @@
       "title": "MariaDB",
       "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "mysql_up{job=\"self_mariadb\"}", "refId": "A", "instant": true}],
+      "targets": [{"expr": "mysql_up{job=\"self_mariadb\",instance=\"{{ server_ip }}:{{ mysql_exporter_port }}\"}", "refId": "A", "instant": true}],
       "fieldConfig": {
         "defaults": {
           "noValue": "N/A",
@@ -153,7 +153,7 @@
       "title": "MariaDB Active Connections",
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 19},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "mysql_global_status_threads_connected{job=\"self_mariadb\"}", "legendFormat": "Connections", "refId": "A"}],
+      "targets": [{"expr": "mysql_global_status_threads_connected{job=\"self_mariadb\",instance=\"{{ server_ip }}:{{ mysql_exporter_port }}\"}", "legendFormat": "Connections", "refId": "A"}],
       "fieldConfig": {"defaults": {"unit": "short", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 12}}},
       "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     },

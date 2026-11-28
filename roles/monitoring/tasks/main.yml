@@ -270,6 +270,42 @@
     insertafter: '^\[security\]'
   notify: Restart Grafana
 
+- name: Ensure Grafana data directory ownership
+  ansible.builtin.file:
+    path: /var/lib/grafana
+    state: directory
+    owner: grafana
+    group: grafana
+    mode: "0750"
+
+- name: Check whether Grafana SQLite database exists
+  ansible.builtin.stat:
+    path: /var/lib/grafana/grafana.db
+  register: grafana_sqlite_database
+
+- name: Ensure Grafana SQLite database ownership when present
+  ansible.builtin.file:
+    path: /var/lib/grafana/grafana.db
+    state: file
+    owner: grafana
+    group: grafana
+    mode: "0640"
+  when: grafana_sqlite_database.stat.exists
+
+- name: Check whether Grafana SQLite journal exists
+  ansible.builtin.stat:
+    path: /var/lib/grafana/grafana.db-journal
+  register: grafana_sqlite_journal
+
+- name: Ensure Grafana SQLite journal ownership when present
+  ansible.builtin.file:
+    path: /var/lib/grafana/grafana.db-journal
+    state: file
+    owner: grafana
+    group: grafana
+    mode: "0640"
+  when: grafana_sqlite_journal.stat.exists
+
 - name: Flush service handlers before enabling services
   ansible.builtin.meta: flush_handlers
 

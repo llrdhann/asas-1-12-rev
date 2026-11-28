@@ -52,7 +52,7 @@ groups:
           description: "Waktu respons Moodle melebihi 5 detik selama 5 menit."
 
       - alert: ServerAMariaDBExporterDown
-        expr: up{job="self_mariadb"} == 0
+        expr: up{job="self_mariadb",instance="{{ server_ip }}:{{ mysql_exporter_port }}"} == 0
         for: 2m
         labels:
           severity: critical
@@ -62,7 +62,7 @@ groups:
           description: "Prometheus gagal mengambil metrik exporter MariaDB lokal."
 
       - alert: ServerAMariaDBDown
-        expr: mysql_up{job="self_mariadb"} == 0
+        expr: mysql_up{job="self_mariadb",instance="{{ server_ip }}:{{ mysql_exporter_port }}"} == 0
         for: 2m
         labels:
           severity: critical
@@ -72,7 +72,7 @@ groups:
           description: "Exporter hidup tetapi koneksi ke MariaDB gagal."
 
       - alert: ServerAMariaDBHighConnectionUsage
-        expr: 100 * (mysql_global_status_threads_connected{job="self_mariadb"} / mysql_global_variables_max_connections{job="self_mariadb"}) > 80
+        expr: 100 * (mysql_global_status_threads_connected{job="self_mariadb",instance="{{ server_ip }}:{{ mysql_exporter_port }}"} / mysql_global_variables_max_connections{job="self_mariadb",instance="{{ server_ip }}:{{ mysql_exporter_port }}"}) > 80
         for: 5m
         labels:
           severity: warning
@@ -136,7 +136,8 @@ groups:
           summary: "Disk Server B hampir penuh"
           description: "Penggunaan filesystem root Server B melebihi {{ alert_disk_percent }}%."
 
-{% if peer_moodle_monitor_enabled | bool and (peer_moodle_url | default('') | length > 0) %}      - alert: PeerMoodleDown
+{% if peer_moodle_monitor_enabled | bool and (peer_moodle_url | default('') | length > 0) %}
+      - alert: PeerMoodleDown
         expr: probe_success{job="peer_moodle_http"} == 0
         for: 2m
         labels:
@@ -167,10 +168,11 @@ groups:
           description: "Sertifikat SSL Moodle Server B tersisa kurang dari 14 hari."
 {% endif %}
 
-{% if peer_mariadb_monitor_enabled | bool %}  - name: peer-mariadb-health
+{% if peer_mariadb_monitor_enabled | bool %}
+  - name: peer-mariadb-health
     rules:
       - alert: PeerMariaDBExporterDown
-        expr: up{job="peer_mariadb"} == 0
+        expr: up{job="peer_mariadb",instance="{{ peer_mariadb_exporter_target }}"} == 0
         for: 2m
         labels:
           severity: warning
@@ -180,7 +182,7 @@ groups:
           description: "Endpoint {{ peer_mariadb_exporter_target }} tidak dapat di-scrape."
 
       - alert: PeerMariaDBDown
-        expr: mysql_up{job="peer_mariadb"} == 0
+        expr: mysql_up{job="peer_mariadb",instance="{{ peer_mariadb_exporter_target }}"} == 0
         for: 2m
         labels:
           severity: critical
@@ -192,9 +194,9 @@ groups:
       - alert: PeerMariaDBHighConnectionUsage
         expr: |
           100 * (
-            mysql_global_status_threads_connected{job="peer_mariadb"}
+            mysql_global_status_threads_connected{job="peer_mariadb",instance="{{ peer_mariadb_exporter_target }}"}
             /
-            mysql_global_variables_max_connections{job="peer_mariadb"}
+            mysql_global_variables_max_connections{job="peer_mariadb",instance="{{ peer_mariadb_exporter_target }}"}
           ) > 80
         for: 5m
         labels:
@@ -205,7 +207,7 @@ groups:
           description: "Penggunaan koneksi MariaDB Server B melebihi 80% dari max_connections selama 5 menit."
 
       - alert: PeerMariaDBSlowQueriesIncreasing
-        expr: increase(mysql_global_status_slow_queries{job="peer_mariadb"}[10m]) > 0
+        expr: increase(mysql_global_status_slow_queries{job="peer_mariadb",instance="{{ peer_mariadb_exporter_target }}"}[10m]) > 0
         for: 5m
         labels:
           severity: warning
