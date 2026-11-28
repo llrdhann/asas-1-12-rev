@@ -1,13 +1,4 @@
 ---
-- name: Install Bind9 packages on the host
-  ansible.builtin.apt:
-    name:
-      - bind9
-      - bind9-utils
-      - dnsutils
-    state: present
-    update_cache: true
-
 - name: Deploy Bind9 options
   ansible.builtin.template:
     src: named.conf.options.j2
