@@ -177,17 +177,91 @@ Port yang perlu diperhatikan:
 
 Sesuaikan akses firewall dengan kebutuhan jaringan. Endpoint monitoring tidak perlu dibuka ke internet publik. Batasi akses berdasarkan sumber yang memang membutuhkan endpoint tersebut.
 
-### 2.4. Tes koneksi SSH
+### 2.4. Konfigurasi Sudo dan SSH Key Ansible
 
-Contoh:
+Sebelum menjalankan Ansible, pastikan user pada Server A dapat menjalankan perintah administratif melalui sudo dan control node dapat terhubung menggunakan SSH key.
+
+#### A. Konfigurasi sudo
+
+Buka konfigurasi sudoers menggunakan `visudo`:
+
+```bash
+sudo visudo
+```
+
+Pastikan konfigurasi berikut tersedia:
+
+```sudoers
+# See sudoers(5) for more information on "@include" directives:
+
+@includedir /etc/sudoers.d
+ling ALL=(ALL) NOPASSWD:ALL
+```
+
+Ganti `ling` dengan username yang digunakan untuk Ansible.
+
+**Catatan:**
+- Jika `@includedir /etc/sudoers.d` sudah tersedia, jangan menambahkan duplikat.
+- `NOPASSWD:ALL` memberikan hak sudo tanpa meminta password. Gunakan hanya pada lingkungan lab atau server yang benar-benar dipercaya.
+- Simpan perubahan dan keluar dari editor.
+
+Uji konfigurasi:
+
+```bash
+sudo -n whoami
+```
+
+Output yang diharapkan:
+
+```text
+root
+```
+
+#### B. Membuat SSH key
+
+Jalankan pada control node:
+
+```bash
+ssh-keygen -t ed25519
+```
+
+Ikuti instruksi yang muncul. Gunakan lokasi default jika tidak memiliki kebutuhan khusus.
+
+#### C. Mengirim public key ke Server A
+
+Jalankan:
+
+```bash
+ssh-copy-id ling@10.28.95.180
+```
+
+Sesuaikan `ling` dan `10.28.95.180` dengan username serta IP Server A.
+
+#### D. Menguji SSH tanpa password
 
 ```bash
 ssh ling@10.28.95.180
 ```
 
-Ganti username dan IP sesuai konfigurasi Server A.
+Setelah berhasil masuk, keluar dengan:
 
-Pastikan SSH berhasil sebelum menjalankan Ansible.
+```bash
+exit
+```
+
+Kemudian uji SSH dan sudo sekaligus:
+
+```bash
+ssh ling@10.28.95.180 'sudo -n whoami'
+```
+
+Output yang diharapkan:
+
+```text
+root
+```
+
+Jangan memasukkan private key ke repository Git. Hanya public key yang dikirim ke Server A.
 
 ---
 
