@@ -24,7 +24,7 @@
       "title": "Node Exporter",
       "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "up{job=\"self_node_exporter\"}", "refId": "A", "instant": true}],
+      "targets": [{"expr": "up{job=\"node_exporter\",host=\"serverA\"}", "refId": "A", "instant": true}],
       "fieldConfig": {
         "defaults": {
           "noValue": "N/A",
@@ -42,7 +42,7 @@
       "title": "Moodle HTTPS",
       "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "probe_success{job=\"self_moodle_http\"}", "refId": "A", "instant": true}],
+      "targets": [{"expr": "probe_success{job=\"moodle_http\",host=\"serverA\"}", "refId": "A", "instant": true}],
       "fieldConfig": {
         "defaults": {
           "noValue": "N/A",
@@ -60,7 +60,7 @@
       "title": "MariaDB",
       "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "mysql_up{job=\"self_mariadb\",instance=\"{{ server_ip }}:{{ mysql_exporter_port }}\"}", "refId": "A", "instant": true}],
+      "targets": [{"expr": "mysql_up{job=\"mariadb\",host=\"serverA\",instance=\"{{ server_ip }}:{{ mysql_exporter_port }}\"}", "refId": "A", "instant": true}],
       "fieldConfig": {
         "defaults": {
           "noValue": "N/A",
@@ -88,7 +88,7 @@
       "title": "CPU Usage",
       "gridPos": {"h": 7, "w": 8, "x": 0, "y": 4},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "100 - avg(rate(node_cpu_seconds_total{job=\"self_node_exporter\",mode=\"idle\"}[5m])) * 100", "refId": "A"}],
+      "targets": [{"expr": "100 - avg(rate(node_cpu_seconds_total{job=\"node_exporter\",host=\"serverA\",mode=\"idle\"}[5m])) * 100", "refId": "A"}],
       "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [
         {"color": "green", "value": null},
         {"color": "yellow", "value": 70},
@@ -102,7 +102,7 @@
       "title": "Memory Usage",
       "gridPos": {"h": 7, "w": 8, "x": 8, "y": 4},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "100 * (1 - node_memory_MemAvailable_bytes{job=\"self_node_exporter\"} / node_memory_MemTotal_bytes{job=\"self_node_exporter\"})", "refId": "A"}],
+      "targets": [{"expr": "100 * (1 - node_memory_MemAvailable_bytes{job=\"node_exporter\",host=\"serverA\"} / node_memory_MemTotal_bytes{job=\"node_exporter\",host=\"serverA\"})", "refId": "A"}],
       "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [
         {"color": "green", "value": null},
         {"color": "yellow", "value": 80},
@@ -116,7 +116,7 @@
       "title": "Root Disk Usage",
       "gridPos": {"h": 7, "w": 8, "x": 16, "y": 4},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "100 * (1 - node_filesystem_avail_bytes{job=\"self_node_exporter\",mountpoint=\"/\",fstype!~\"tmpfs|overlay\"} / node_filesystem_size_bytes{job=\"self_node_exporter\",mountpoint=\"/\",fstype!~\"tmpfs|overlay\"})", "refId": "A"}],
+      "targets": [{"expr": "100 * (1 - node_filesystem_avail_bytes{job=\"node_exporter\",host=\"serverA\",mountpoint=\"/\",fstype!~\"tmpfs|overlay\"} / node_filesystem_size_bytes{job=\"node_exporter\",host=\"serverA\",mountpoint=\"/\",fstype!~\"tmpfs|overlay\"})", "refId": "A"}],
       "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [
         {"color": "green", "value": null},
         {"color": "yellow", "value": 80},
@@ -131,8 +131,8 @@
       "gridPos": {"h": 8, "w": 24, "x": 0, "y": 11},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
       "targets": [
-        {"expr": "rate(node_network_receive_bytes_total{job=\"self_node_exporter\",device!~\"lo|docker.*|veth.*\"}[5m])", "legendFormat": "{{ '{{device}}' }} RX", "refId": "A"},
-        {"expr": "rate(node_network_transmit_bytes_total{job=\"self_node_exporter\",device!~\"lo|docker.*|veth.*\"}[5m])", "legendFormat": "{{ '{{device}}' }} TX", "refId": "B"}
+        {"expr": "rate(node_network_receive_bytes_total{job=\"node_exporter\",host=\"serverA\",device!~\"lo|docker.*|veth.*\"}[5m])", "legendFormat": "{{ '{{device}}' }} RX", "refId": "A"},
+        {"expr": "rate(node_network_transmit_bytes_total{job=\"node_exporter\",host=\"serverA\",device!~\"lo|docker.*|veth.*\"}[5m])", "legendFormat": "{{ '{{device}}' }} TX", "refId": "B"}
       ],
       "fieldConfig": {"defaults": {"unit": "Bps", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 12, "showPoints": "never"}}},
       "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi"}}
@@ -143,7 +143,7 @@
       "title": "Moodle Response Time",
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 19},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "probe_duration_seconds{job=\"self_moodle_http\"}", "legendFormat": "Response", "refId": "A"}],
+      "targets": [{"expr": "probe_duration_seconds{job=\"moodle_http\",host=\"serverA\"}", "legendFormat": "Response", "refId": "A"}],
       "fieldConfig": {"defaults": {"unit": "s", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 12}}},
       "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     },
@@ -153,7 +153,7 @@
       "title": "MariaDB Active Connections",
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 19},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "mysql_global_status_threads_connected{job=\"self_mariadb\",instance=\"{{ server_ip }}:{{ mysql_exporter_port }}\"}", "legendFormat": "Connections", "refId": "A"}],
+      "targets": [{"expr": "mysql_global_status_threads_connected{job=\"mariadb\",host=\"serverA\",instance=\"{{ server_ip }}:{{ mysql_exporter_port }}\"}", "legendFormat": "Connections", "refId": "A"}],
       "fieldConfig": {"defaults": {"unit": "short", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 12}}},
       "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     },
@@ -163,7 +163,7 @@
       "title": "Docker Engine Status",
       "gridPos": {"h": 4, "w": 12, "x": 0, "y": 27},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "up{job=\"self_docker\"}", "refId": "A", "instant": true}],
+      "targets": [{"expr": "up{job=\"docker\",host=\"serverA\"}", "refId": "A", "instant": true}],
       "fieldConfig": {
         "defaults": {
           "noValue": "N/A",
@@ -181,7 +181,7 @@
       "title": "cAdvisor Status",
       "gridPos": {"h": 4, "w": 12, "x": 12, "y": 27},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
-      "targets": [{"expr": "up{job=\"self_cadvisor\"}", "refId": "A", "instant": true}],
+      "targets": [{"expr": "up{job=\"cadvisor\",host=\"serverA\"}", "refId": "A", "instant": true}],
       "fieldConfig": {
         "defaults": {
           "noValue": "N/A",
@@ -201,7 +201,7 @@
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 31},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
       "targets": [{
-        "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{job=\"self_cadvisor\",image!=\"\"}[5m])) * 100",
+        "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{job=\"cadvisor\",host=\"serverA\",image!=\"\"}[5m])) * 100",
         "legendFormat": "{{ '{{name}}' }}",
         "refId": "A"
       }],
@@ -215,7 +215,7 @@
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 31},
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
       "targets": [{
-        "expr": "container_memory_working_set_bytes{job=\"self_cadvisor\",image!=\"\"}",
+        "expr": "container_memory_working_set_bytes{job=\"cadvisor\",host=\"serverA\",image!=\"\"}",
         "legendFormat": "{{ '{{name}}' }}",
         "refId": "A"
       }],
@@ -230,12 +230,12 @@
       "datasource": {"type": "prometheus", "uid": "prometheus-peer"},
       "targets": [
         {
-          "expr": "sum by (name) (rate(container_network_receive_bytes_total{job=\"self_cadvisor\",image!=\"\"}[5m]))",
+          "expr": "sum by (name) (rate(container_network_receive_bytes_total{job=\"cadvisor\",host=\"serverA\",image!=\"\"}[5m]))",
           "legendFormat": "{{ '{{name}}' }} RX",
           "refId": "A"
         },
         {
-          "expr": "sum by (name) (rate(container_network_transmit_bytes_total{job=\"self_cadvisor\",image!=\"\"}[5m]))",
+          "expr": "sum by (name) (rate(container_network_transmit_bytes_total{job=\"cadvisor\",host=\"serverA\",image!=\"\"}[5m]))",
           "legendFormat": "{{ '{{name}}' }} TX",
           "refId": "B"
         }
