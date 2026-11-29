@@ -8,15 +8,131 @@ Server A merupakan satu-satunya target deployment dalam repository ini. Server B
 
 ---
 
+## 0. Konfigurasi IP Server
+
+Sebelum menjalankan Ansible, pastikan IP Server A sudah dikonfigurasi dan dapat diakses dari control node.
+
+Konfigurasi jaringan saat ini:
+
+| Host | IP Address | Subnet |
+|---|---|---|
+| Server A | `10.10.10.20` | `10.10.10.0/24` |
+| Server B | `10.10.10.10` | `10.10.10.0/24` |
+
+### 0.1. Periksa konfigurasi jaringan
+
+Jalankan pada Server A:
+
+```bash
+ip -br addr
+ip route
+ls -l /etc/netplan/
+sudo netplan get
+```
+
+Konfigurasi Netplan Server A pada lingkungan pengujian saat ini berada di:
+
+```text
+/etc/netplan/00-installer-config.yaml
+```
+
+Konfigurasi yang digunakan:
+
+```yaml
+network:
+  ethernets:
+    enp0s3:
+      addresses:
+        - 10.10.10.20/24
+      routes:
+        - to: default
+          via: 10.10.10.254
+      nameservers:
+        addresses:
+          - 10.10.10.20
+          - 10.10.10.10
+          - 8.8.8.8
+
+    enp0s8:
+      addresses:
+        - 100.100.100.100/24
+
+  version: 2
+```
+
+Keterangan:
+
+| Interface | IP Address | Fungsi |
+|---|---|---|
+| `enp0s3` | `10.10.10.20/24` | Jaringan utama |
+| `enp0s8` | `100.100.100.100/24` | Jaringan host-only |
+
+Gateway jaringan utama adalah `10.10.10.254`. DNS resolver yang digunakan adalah `10.10.10.20`, `10.10.10.10`, dan `8.8.8.8`.
+
+Nama interface dapat berbeda antar-VM atau perangkat. Periksa nama interface aktual sebelum menggunakan konfigurasi tersebut pada lingkungan lain.
+
+### 0.2. Mengubah konfigurasi Netplan
+
+Jika konfigurasi jaringan perlu diubah, edit file Netplan yang digunakan:
+
+```bash
+sudo nano /etc/netplan/00-installer-config.yaml
+```
+
+Sesuaikan interface, IP, prefix subnet, gateway, dan DNS dengan topologi jaringan yang digunakan.
+
+Sebelum menerapkan perubahan:
+
+```bash
+sudo netplan generate
+sudo netplan try
+```
+
+Pastikan koneksi jaringan dan SSH tetap berfungsi sebelum mengonfirmasi perubahan.
+
+Periksa kembali:
+
+```bash
+ip -br addr
+ip route
+```
+
+### 0.3. Sinkronisasi IP dengan inventory
+
+Setelah IP Server A berhasil dikonfigurasi, sesuaikan:
+
+`inventory/host_vars/serverA.yml`
+
+```yaml
+server_ip: "10.10.10.20"
+server_network_cidr: "10.10.10.0/24"
+ansible_host: "{{ server_ip }}"
+```
+
+IP Server B dicatat pada:
+
+`inventory/host_vars/serverB.yml`
+
+```yaml
+server_ip: "10.10.10.10"
+server_role: monitoring_peer_only
+```
+
+Pastikan nilai IP pada inventory sesuai dengan alamat yang benar-benar digunakan oleh masing-masing server.
+
+**Catatan:** Mengubah `server_ip` pada inventory tidak otomatis mengubah IP interface melalui Netplan. Keduanya harus disesuaikan secara terpisah.
+
+---
+
 ## 1. Topologi dan Batas Pengelolaan
 
 | Host | IP konfigurasi | Peran |
 |---|---|---|
-| Server A | `10.28.95.180` | Target deployment Ansible |
-| Server B | `10.28.95.39` | Peer monitoring saja |
+| Server A | `10.10.10.20` | Target deployment Ansible |
+| Server B | `10.10.10.10` | Peer monitoring saja |
 | Server sumber lama | `172.20.3.211` | Sumber backup dan rollback |
 
-IP di atas merupakan konfigurasi lingkungan pengujian terbaru yang didokumentasikan. Jika alamat berubah, sesuaikan Netplan, inventory, DNS, dan konfigurasi layanan terkait.
+IP di atas merupakan konfigurasi lingkungan pengujian saat ini. Jika alamat berubah, sesuaikan Netplan, inventory, DNS, dan konfigurasi layanan terkait.
 
 ### 1.1. Pembagian layanan
 
@@ -49,8 +165,8 @@ IP di atas merupakan konfigurasi lingkungan pengujian terbaru yang didokumentasi
 |---|---|
 | Website statis | `lingga-ramadhan.net` |
 | Website statis WWW | `www.lingga-ramadhan.net` |
-| Moodle Server A | `e-learning.lingga-ramadhan.net` |
-| Moodle Server B | `e-learning.lingskuy-ramadhan.net` |
+| Moodle Server A | `lms.lingga-ramadhan.net` |
+| Moodle Server B | `lms.hafizh.net` |
 | Prometheus | `prometheus.lingga-ramadhan.net` |
 | Grafana | `grafana.lingga-ramadhan.net` |
 | Alertmanager | `alertmanager.lingga-ramadhan.net` |
@@ -89,11 +205,13 @@ sudo apt update
 sudo apt install -y python3 python3-pip ansible openssh-client git rsync
 ```
 
-Instal collection Ansible yang dibutuhkan:
+Pastikan collection `community.docker` tersedia pada environment Ansible yang digunakan:
 
 ```bash
-ansible-galaxy collection install -r requirements.yml
+ansible-galaxy collection list
 ```
+
+Repository ini mengasumsikan collection tersebut sudah tersedia. Tidak perlu menjalankan instalasi Galaxy setiap kali deployment dilakukan.
 
 ### 2.2. Server A
 
@@ -155,7 +273,7 @@ Server A membutuhkan:
 - IP statis atau DHCP reservation.
 - Koneksi SSH dari control node.
 - User Ansible dengan hak sudo.
-- Koneksi internet untuk instalasi package dan Docker image.
+- Koneksi internet untuk instalasi package dan kebutuhan image yang belum tersedia.
 - Port yang diperlukan sudah diizinkan melalui firewall.
 
 Port yang perlu diperhatikan:
@@ -192,8 +310,6 @@ sudo visudo
 Pastikan konfigurasi berikut tersedia:
 
 ```sudoers
-# See sudoers(5) for more information on "@include" directives:
-
 @includedir /etc/sudoers.d
 ling ALL=(ALL) NOPASSWD:ALL
 ```
@@ -201,6 +317,7 @@ ling ALL=(ALL) NOPASSWD:ALL
 Ganti `ling` dengan username yang digunakan untuk Ansible.
 
 **Catatan:**
+
 - Jika `@includedir /etc/sudoers.d` sudah tersedia, jangan menambahkan duplikat.
 - `NOPASSWD:ALL` memberikan hak sudo tanpa meminta password. Gunakan hanya pada lingkungan lab atau server yang benar-benar dipercaya.
 - Simpan perubahan dan keluar dari editor.
@@ -232,15 +349,15 @@ Ikuti instruksi yang muncul. Gunakan lokasi default jika tidak memiliki kebutuha
 Jalankan:
 
 ```bash
-ssh-copy-id ling@10.28.95.180
+ssh-copy-id ling@10.10.10.20
 ```
 
-Sesuaikan `ling` dan `10.28.95.180` dengan username serta IP Server A.
+Sesuaikan `ling` dengan username yang digunakan untuk Ansible.
 
 #### D. Menguji SSH tanpa password
 
 ```bash
-ssh ling@10.28.95.180
+ssh ling@10.10.10.20
 ```
 
 Setelah berhasil masuk, keluar dengan:
@@ -252,7 +369,7 @@ exit
 Kemudian uji SSH dan sudo sekaligus:
 
 ```bash
-ssh ling@10.28.95.180 'sudo -n whoami'
+ssh ling@10.10.10.20 'sudo -n whoami'
 ```
 
 Output yang diharapkan:
@@ -295,20 +412,22 @@ Jangan memasukkan Server B ke grup `managed`.
 
 Jangan mengisi `ansible_host` Server B jika Server B tidak akan diakses melalui Ansible. Variabel `server_ip` pada `inventory/host_vars/serverB.yml` sudah cukup untuk kebutuhan monitoring.
 
+**Catatan:** Inventory sudah ditentukan melalui `ansible.cfg`. Karena itu, perintah Ansible pada dokumentasi ini tidak perlu menambahkan `-i inventory/hosts.ini`.
+
 ### 3.2. Server A — `inventory/host_vars/serverA.yml`
 
 Contoh konfigurasi:
 
 ```yaml
 ---
-server_ip: "10.28.95.180"
-server_network_cidr: "10.28.95.0/24"
+server_ip: "10.10.10.20"
+server_network_cidr: "10.10.10.0/24"
 
 ansible_host: "{{ server_ip }}"
 server_role: primary
 
 base_domain: "lingga-ramadhan.net"
-moodle_subdomain: "e-learning"
+moodle_subdomain: "lms"
 ```
 
 Keterangan:
@@ -334,7 +453,7 @@ Contoh konfigurasi:
 
 ```yaml
 ---
-server_ip: "10.28.95.39"
+server_ip: "10.10.10.10"
 server_role: monitoring_peer_only
 ```
 
@@ -360,6 +479,7 @@ Periksa variabel berikut:
 | `peer_moodle_monitor_enabled` | Mengaktifkan atau menonaktifkan probe Moodle peer |
 | `peer_docker_monitor_enabled` | Mengaktifkan atau menonaktifkan monitoring Docker peer |
 | `peer_mariadb_monitor_enabled` | Mengaktifkan atau menonaktifkan monitoring MariaDB peer |
+| `peer_cadvisor_monitor_enabled` | Mengaktifkan atau menonaktifkan monitoring cAdvisor peer |
 | `peer_node_exporter_target` | Target Node Exporter peer |
 | `peer_mariadb_exporter_target` | Target MariaDB Exporter peer |
 | `moodle_wwwroot` | URL Moodle Server A |
@@ -377,26 +497,27 @@ Contoh relasi variabel peer:
 peer_host: serverB
 peer_ip: "{{ hostvars[peer_host].server_ip }}"
 
-peer_moodle_url: "https://e-learning.lingskuy-ramadhan.net"
+peer_moodle_url: "https://lms.hafizh.net"
 
-peer_moodle_monitor_enabled: false
-peer_docker_monitor_enabled: false
-peer_mariadb_monitor_enabled: false
+peer_moodle_monitor_enabled: true
+peer_docker_monitor_enabled: true
+peer_mariadb_monitor_enabled: true
+peer_cadvisor_monitor_enabled: true
 
 peer_node_exporter_target: "{{ peer_ip }}:{{ node_exporter_port }}"
 peer_mariadb_exporter_target: "{{ peer_ip }}:{{ mysql_exporter_port }}"
 ```
 
-Nilai di atas menunjukkan konfigurasi feature flag peer yang saat ini dinonaktifkan. Sesuaikan dengan kondisi layanan Server B.
+Nilai feature flag di atas mengikuti konfigurasi monitoring peer saat ini. Server A mengambil data dari endpoint yang tersedia pada Server B.
 
 **Perhatian:**
 
 - Pastikan hostname pada `peer_moodle_url` benar-benar sesuai dengan domain Moodle Server B.
 - Gunakan `https://` apabila peer menggunakan HTTPS.
 - Jangan menggunakan domain Server A sebagai domain peer jika keduanya berbeda.
-- Mengaktifkan monitoring Moodle, Docker, atau MariaDB tidak otomatis menginstal exporter pada Server B.
+- Mengaktifkan monitoring Moodle, Docker, MariaDB, atau cAdvisor tidak otomatis menginstal exporter pada Server B.
 - Pastikan endpoint yang diaktifkan memang tersedia dan dapat diakses dari Server A.
-- Jika Server B sedang tidak aktif atau layanan peer belum tersedia, biarkan feature flag terkait dalam keadaan `false`.
+- Jika layanan peer belum tersedia, sesuaikan feature flag terkait menjadi `false`.
 
 Konfigurasi saat ini menggunakan satu variabel `peer_host`. Penambahan banyak peer membutuhkan penyesuaian struktur variabel, template Prometheus, dan alert rules, bukan hanya menambahkan host ke inventory.
 
@@ -447,7 +568,7 @@ ansible-vault edit inventory/group_vars/managed/vault.yml
 
 Jangan commit file Vault asli, password, atau secret ke Git.
 
-Semua playbook yang membutuhkan Vault dijalankan menggunakan:
+Playbook yang membutuhkan Vault dijalankan menggunakan:
 
 ```bash
 --ask-vault-pass
@@ -530,28 +651,26 @@ Jika folder kosong, role website dapat membuat halaman placeholder.
 
 Jangan menganggap migrasi website statis berhasil hanya karena placeholder dapat dibuka.
 
-Website statis `lingga-ramadhan.net` merupakan layanan terpisah dari Moodle `e-learning.lingga-ramadhan.net`. Jangan mengganti document root website statis dengan direktori Moodle.
+Website statis `lingga-ramadhan.net` merupakan layanan terpisah dari Moodle `lms.lingga-ramadhan.net`. Jangan mengganti document root website statis dengan direktori Moodle.
 
 ---
 
 ## 5. Instalasi dan Validasi Ansible
 
-Jalankan dari root repository.
+Jalankan seluruh perintah dari root repository agar konfigurasi `ansible.cfg` terbaca.
 
-### 5.1. Instal collection
+Inventory sudah ditentukan di `ansible.cfg`, sehingga tidak perlu menambahkan opsi `-i` pada perintah Ansible.
+
+Pastikan collection `community.docker` tersedia pada environment Ansible yang digunakan sebelum menjalankan playbook.
+
+### 5.1. Periksa inventory
 
 ```bash
-ansible-galaxy collection install -r requirements.yml
+ansible-inventory --graph
 ```
 
-### 5.2. Periksa inventory
-
 ```bash
-ansible-inventory -i inventory/hosts.ini --graph
-```
-
-```bash
-ansible-inventory -i inventory/hosts.ini --list
+ansible-inventory --list
 ```
 
 Pastikan:
@@ -560,29 +679,29 @@ Pastikan:
 - `serverB` berada dalam grup `monitoring_peers`.
 - Server B tidak menjadi target deployment.
 
-### 5.3. Tes koneksi
+### 5.2. Tes koneksi
 
 ```bash
-ansible -i inventory/hosts.ini serverA -m ping
+ansible serverA -m ping
 ```
 
-### 5.4. Syntax check seluruh playbook
+### 5.3. Syntax check seluruh playbook
 
 ```bash
 for p in playbooks/*.yml; do
   echo "===== $p ====="
-  ansible-playbook -i inventory/hosts.ini "$p" --syntax-check
+  ansible-playbook "$p" --syntax-check
 done
 ```
 
 Jika playbook membutuhkan Vault, tambahkan `--ask-vault-pass`.
 
-### 5.5. Periksa target playbook
+### 5.4. Periksa target playbook
 
 ```bash
 for p in playbooks/*.yml; do
   echo "===== $p ====="
-  ansible-playbook -i inventory/hosts.ini "$p" --list-hosts
+  ansible-playbook "$p" --list-hosts
 done
 ```
 
@@ -599,7 +718,7 @@ Semua perintah dijalankan dari root repository di control node.
 ### Tahap 1 — Deploy infrastruktur Server A
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --limit serverA --tags infrastructure \
   --ask-vault-pass --ask-become-pass
 ```
@@ -631,11 +750,11 @@ Sebelum melanjutkan, pastikan:
 Jalankan:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/restore-moodle.yml \
+ansible-playbook playbooks/restore-moodle.yml \
   --limit serverA \
   --ask-vault-pass --ask-become-pass \
   -e confirm_moodle_restore=true \
-  -e restore_confirmation_text=RESTORE_MOODLE_TO_10.28.95.180
+  -e restore_confirmation_text=RESTORE_MOODLE_TO_10.10.10.20
 ```
 
 Sesuaikan alamat IP pada teks konfirmasi dengan `server_ip` aktual.
@@ -667,7 +786,7 @@ Restore belum menyediakan rollback otomatis.
 Hanya setelah restore berhasil:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --limit serverA --tags moodle \
   --ask-vault-pass --ask-become-pass
 ```
@@ -685,7 +804,7 @@ Nginx melayani website statis dan Moodle melalui konfigurasi virtual host yang t
 ### Tahap 4 — Validasi otomatis
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/validate.yml \
+ansible-playbook playbooks/validate.yml \
   --limit serverA --ask-vault-pass --ask-become-pass
 ```
 
@@ -695,34 +814,34 @@ Validasi otomatis bukan pengganti pengujian manual.
 
 ### 6.1. Menjalankan role tertentu
 
-Monitoring saja:
+**Monitoring saja:**
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --tags monitoring --limit serverA \
   --ask-vault-pass --ask-become-pass
 ```
 
-DNS saja:
+**DNS saja:**
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --tags dns --limit serverA \
   --ask-vault-pass --ask-become-pass
 ```
 
-Seluruh infrastruktur tanpa Moodle:
+**Seluruh infrastruktur tanpa Moodle:**
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --tags infrastructure --limit serverA \
   --ask-vault-pass --ask-become-pass
 ```
 
-Moodle saja:
+**Moodle saja:**
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --tags moodle --limit serverA \
   --ask-vault-pass --ask-become-pass
 ```
@@ -733,7 +852,7 @@ Perhatikan bahwa `--tags` menjalankan task dan handler yang memiliki tag terkait
 
 Sebelum mematikan Server sumber lama:
 
-- Buka `https://e-learning.lingga-ramadhan.net`.
+- Buka `https://lms.lingga-ramadhan.net`.
 - Pastikan halaman Moodle tampil.
 - Uji login menggunakan akun yang sudah ada.
 - Periksa beberapa kursus.
@@ -785,56 +904,29 @@ Periksa konfigurasi aktif:
 sudo netplan get
 ```
 
-Jangan mengasumsikan nama interface selalu sama karena nama NIC dapat berbeda antar VM atau perangkat.
+Jangan mengasumsikan nama interface selalu sama karena nama NIC dapat berbeda antar-VM atau perangkat.
 
-### 7.2. Konfigurasi jaringan Server A saat ini
+### 7.2. Konfigurasi jaringan saat ini
 
-Konfigurasi terbaru yang digunakan pada lingkungan pengujian:
+Konfigurasi IP Server A yang digunakan saat ini:
 
-| Interface | IP | Fungsi |
-|---|---|---|
-| `enp0s3` | `10.28.95.180/24` | Bridge/jaringan utama |
-| `enp0s8` | `100.100.100.100/24` | Host-only |
+| Parameter | Nilai |
+|---|---|
+| IP Server A | `10.10.10.20` |
+| Subnet | `10.10.10.0/24` |
+| Interface utama | `enp0s3` |
+| Gateway | `10.10.10.254` |
+| Interface host-only | `enp0s8` |
+| IP host-only | `100.100.100.100/24` |
+| IP Server B | `10.10.10.10` |
 
-Gateway utama:
+DNS resolver Server A saat ini:
 
-```text
-10.28.95.34
-```
+- `10.10.10.20`
+- `10.10.10.10`
+- `8.8.8.8`
 
-DNS resolver OS:
-
-```text
-8.8.8.8
-```
-
-Contoh Netplan:
-
-```yaml
-network:
-  version: 2
-  ethernets:
-    enp0s3:
-      addresses: [10.28.95.180/24]
-      routes:
-        - to: default
-          via: 10.28.95.34
-      nameservers:
-        addresses: [8.8.8.8]
-
-    enp0s8:
-      addresses: [100.100.100.100/24]
-```
-
-Keterangan:
-
-- `enp0s3` merupakan interface jaringan utama.
-- `enp0s8` merupakan interface host-only.
-- Host-only tidak memiliki default gateway.
-- Jangan mengubah nama interface tanpa memeriksa hasil `ip -br addr`.
-- DNS OS pada contoh menggunakan resolver publik, bukan BIND9 lokal.
-
-Jika ingin menggunakan BIND9 lokal sebagai resolver OS, ubah konfigurasi DNS secara terencana dan pastikan BIND9 sudah dapat menjawab query yang diperlukan. Jangan menganggap perubahan record zona otomatis mengubah resolver OS.
+Nama interface, gateway, dan DNS resolver harus diperiksa langsung pada server sebelum menerapkan konfigurasi di lingkungan lain.
 
 ### 7.3. Backup konfigurasi Netplan
 
@@ -887,7 +979,7 @@ ansible_host: "{{ server_ip }}"
 server_role: primary
 
 base_domain: "lingga-ramadhan.net"
-moodle_subdomain: "e-learning"
+moodle_subdomain: "lms"
 ```
 
 Jangan mengganti IP pada seluruh file secara manual jika variabel yang tersedia sudah mengambil nilai dari `server_ip`.
@@ -987,7 +1079,7 @@ Jika hanya memiliki delegasi reverse DNS tertentu, pastikan konfigurasi zona ses
 Setelah Netplan dan inventory benar:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --limit serverA --tags infrastructure \
   --ask-vault-pass --ask-become-pass
 ```
@@ -995,7 +1087,7 @@ ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
 Kemudian validasi:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/validate.yml \
+ansible-playbook playbooks/validate.yml \
   --limit serverA --ask-vault-pass --ask-become-pass
 ```
 
@@ -1040,7 +1132,7 @@ ssl_domains:
 Jalankan:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/ssl-renew.yml \
+ansible-playbook playbooks/ssl-renew.yml \
   --limit serverA \
   --ask-vault-pass --ask-become-pass \
   -e ssl_force_regenerate=true
@@ -1093,7 +1185,7 @@ openssl x509 \
 Periksa HTTPS:
 
 ```bash
-curl -kI https://e-learning.lingga-ramadhan.net
+curl -kI https://lms.lingga-ramadhan.net
 ```
 
 Opsi `-k` hanya menonaktifkan verifikasi sertifikat pada pengujian tersebut. Jangan menggunakannya sebagai solusi permanen untuk kepercayaan sertifikat.
@@ -1154,7 +1246,7 @@ roles/bind9/templates/db.domain.j2
 Misalnya ingin menambahkan record:
 
 ```dns
-grafana IN A 10.28.95.180
+grafana IN A 10.10.10.20
 ```
 
 Tambahkan record tersebut pada template forward zone dengan format yang sesuai.
@@ -1213,7 +1305,7 @@ Pastikan resolver yang dipilih dapat dijangkau oleh Server A.
 Jalankan:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --limit serverA --tags dns \
   --ask-vault-pass --ask-become-pass
 ```
@@ -1234,9 +1326,9 @@ sudo named-checkzone lingga-ramadhan.net \
 Periksa query:
 
 ```bash
-dig @10.28.95.180 lingga-ramadhan.net
-dig @10.28.95.180 e-learning.lingga-ramadhan.net
-dig @10.28.95.180 grafana.lingga-ramadhan.net
+dig @10.10.10.20 lingga-ramadhan.net
+dig @10.10.10.20 lms.lingga-ramadhan.net
+dig @10.10.10.20 grafana.lingga-ramadhan.net
 ```
 
 Sesuaikan alamat server DNS dan nama zona dengan konfigurasi aktual.
@@ -1275,6 +1367,7 @@ Endpoint yang dapat dipantau bergantung pada feature flag dan layanan yang terse
 | Node Exporter | 9100 | CPU, memory, disk, dan network |
 | MariaDB Exporter | 9104 | Metrik MariaDB jika diaktifkan |
 | Docker metrics | 9323 | Jika endpoint Docker metrics tersedia |
+| cAdvisor | 8080 | Metrik container jika tersedia |
 | Moodle HTTP probe | URL Moodle peer | Melalui Blackbox Exporter di Server A |
 
 ### 10.1. Ketentuan monitoring peer
@@ -1340,7 +1433,7 @@ Contoh target Node Exporter:
 - job_name: "serverC"
   static_configs:
     - targets:
-        - "10.28.95.40:9100"
+        - "10.10.10.30:9100"
       labels:
         host: "serverC"
 ```
@@ -1366,14 +1459,14 @@ Contoh konsep konfigurasi:
     module: [http_2xx]
   static_configs:
     - targets:
-        - https://example.internal
+        - "https://example.internal"
   relabel_configs:
     - source_labels: [__address__]
       target_label: __param_target
     - source_labels: [__param_target]
       target_label: instance
     - target_label: __address__
-      replacement: 10.28.95.180:9115
+      replacement: "10.10.10.20:9115"
 ```
 
 Pastikan alamat replacement sesuai dengan alamat Blackbox Exporter Server A.
@@ -1399,7 +1492,7 @@ Jangan membuka port MariaDB `3306` ke jaringan publik hanya untuk monitoring.
 Setelah mengubah template:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --limit serverA --tags monitoring \
   --ask-vault-pass --ask-become-pass
 ```
@@ -1717,7 +1810,7 @@ Jangan memasukkan metrik peer ke dashboard Server A tanpa label atau filter yang
 Setelah mengubah template dashboard:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --limit serverA --tags monitoring \
   --ask-vault-pass --ask-become-pass
 ```
@@ -1739,7 +1832,7 @@ playbooks/reset-monitoring.yml
 ### 14.1. Reset konfigurasi monitoring
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/reset-monitoring.yml \
+ansible-playbook playbooks/reset-monitoring.yml \
   --limit serverA --ask-vault-pass --ask-become-pass
 ```
 
@@ -1748,7 +1841,7 @@ Reset mode default mempertahankan data historis Prometheus/Alertmanager dan data
 Setelah reset, deploy kembali monitoring:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --tags monitoring --limit serverA \
   --ask-vault-pass --ask-become-pass
 ```
@@ -1760,7 +1853,7 @@ Reset penuh dapat menghapus data historis Prometheus/Alertmanager dan state Graf
 Jalankan hanya jika memang ingin menghapus data tersebut:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/reset-monitoring.yml \
+ansible-playbook playbooks/reset-monitoring.yml \
   --limit serverA \
   --ask-vault-pass --ask-become-pass \
   -e reset_mode=full \
@@ -1780,7 +1873,7 @@ Moodle, MariaDB, dan volume Moodle dipertahankan sesuai implementasi reset.
 Untuk membuat ulang exporter, jalankan deployment Moodle:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+ansible-playbook playbooks/site.yml \
   --limit serverA --tags moodle \
   --ask-vault-pass --ask-become-pass
 ```
@@ -1844,7 +1937,7 @@ Periksa implementasi playbook sebelum mengasumsikan file atau direktori tertentu
 Periksa sintaks:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/reset-serverA.yml \
+ansible-playbook playbooks/reset-serverA.yml \
   --syntax-check
 ```
 
@@ -1862,11 +1955,11 @@ Pastikan:
 Contoh:
 
 ```bash
-ansible-playbook -i inventory/hosts.ini playbooks/reset-serverA.yml \
+ansible-playbook playbooks/reset-serverA.yml \
   --limit serverA \
   --ask-vault-pass --ask-become-pass \
   -e confirm_serverA_reset=true \
-  -e reset_confirmation_text=RESET_SERVERA_MOODLE_TO_10.28.95.180
+  -e reset_confirmation_text=RESET_SERVERA_MOODLE_TO_10.10.10.20
 ```
 
 Ganti IP pada teks konfirmasi dengan nilai `server_ip` aktual.
@@ -2098,7 +2191,7 @@ sudo systemctl status bind9
 ```
 
 ```bash
-dig @10.28.95.180 lingga-ramadhan.net
+dig @10.10.10.20 lingga-ramadhan.net
 ```
 
 Periksa pula:
@@ -2145,9 +2238,11 @@ Struktur utama repository:
 
 ```text
 .
+├── AUDIT-STATUS.md
+├── README.md
 ├── ansible.cfg
 ├── requirements.yml
-├── hosts.ini
+├── docs/
 ├── inventory/
 │   ├── hosts.ini
 │   ├── host_vars/
@@ -2156,15 +2251,14 @@ Struktur utama repository:
 │   └── group_vars/
 │       └── managed/
 │           ├── main.yml
-│           ├── vault.yml.example
-│           └── vault.yml
+│           └── vault.yml.example
 ├── playbooks/
 │   ├── site.yml
 │   ├── restore-moodle.yml
 │   ├── validate.yml
+│   ├── ssl-renew.yml
 │   ├── reset-monitoring.yml
-│   ├── reset-serverA.yml
-│   └── ssl-renew.yml
+│   └── reset-serverA.yml
 └── roles/
     ├── common/
     ├── bind9/
@@ -2193,7 +2287,8 @@ find roles playbooks inventory -type f | sort
 - [ ] Server B tidak masuk grup managed.
 - [ ] IP dan subnet sesuai Netplan.
 - [ ] SSH berhasil.
-- [ ] Ansible collection terpasang.
+- [ ] `ansible.cfg` terbaca dari root repository.
+- [ ] Collection `community.docker` tersedia.
 - [ ] Vault sudah dibuat dan dienkripsi.
 - [ ] Backup tersedia dan SHA-256 cocok.
 - [ ] Website statis asli sudah disiapkan.
