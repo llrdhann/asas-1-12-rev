@@ -82,6 +82,12 @@ website_server_names:
   - "{{ base_domain }}"
   - "www.{{ base_domain }}"
 
+# Conditional forwarding untuk DNS Server B.
+bind_forward_zones:
+  - name: "hafizh.net"
+    forwarders:
+      - "{{ peer_ip }}"
+
 # Monitoring runs on serverA and scrapes serverB as an external peer.
 node_exporter_port: 9100
 prometheus_port: 9090
@@ -119,11 +125,11 @@ peer_ip: "{{ hostvars[peer_host].server_ip }}"
 # Server B is owned by a friend. This repository only scrapes its existing
 # monitoring endpoints; it does not install or change any service on Server B.
 # Set this to the exact public/internal Moodle URL reachable from Server A.
-peer_moodle_url: "https://e-learning.lingskuy-ramadhan.net"
-peer_moodle_monitor_enabled: false
-peer_docker_monitor_enabled: false
-peer_mariadb_monitor_enabled: false
-peer_cadvisor_monitor_enabled: false
+peer_moodle_url: "https://lms.hafizh.net"
+peer_moodle_monitor_enabled: true
+peer_docker_monitor_enabled: true
+peer_mariadb_monitor_enabled: true
+peer_cadvisor_monitor_enabled: true
 peer_node_exporter_target: "{{ peer_ip }}:{{ node_exporter_port }}"
 peer_mariadb_exporter_target: "{{ peer_ip }}:{{ mysql_exporter_port }}"
 

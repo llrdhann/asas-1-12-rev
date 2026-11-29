@@ -1,5 +1,5 @@
-server_ip: "10.28.95.180"
-server_network_cidr: "10.28.95.0/24"
+server_ip: "10.10.10.20"
+server_network_cidr: "10.10.10.0/24"
 ansible_host: "{{ server_ip }}"
 server_role: primary
 

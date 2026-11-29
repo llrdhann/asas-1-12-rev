@@ -9,3 +9,15 @@ zone "{{ bind_reverse_zone }}" {
     file "{{ bind_reverse_file }}";
     allow-update { none; };
 };
+
+{% for zone in bind_forward_zones | default([]) %}
+zone "{{ zone.name }}" {
+    type forward;
+    forward only;
+    forwarders {
+{% for ip in zone.forwarders %}
+        {{ ip }};
+{% endfor %}
+    };
+};
+{% endfor %}
