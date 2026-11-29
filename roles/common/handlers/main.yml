@@ -1,5 +1,0 @@
----
-- name: Restart Chrony
-  ansible.builtin.systemd:
-    name: chrony
-    state: restarted
